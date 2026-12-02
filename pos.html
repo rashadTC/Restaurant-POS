@@ -164,6 +164,7 @@ details.more summary::-webkit-details-marker{display:none}
 .seg{display:flex;background:var(--bg);border-radius:12px;padding:4px;gap:4px}
 .seg button{flex:1;white-space:nowrap;padding:9px 10px;border-radius:9px;font-weight:700;color:var(--mute)}
 .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+#pMeth button{min-height:52px;font-size:18px}
 .tot{display:flex;justify-content:space-between;font-size:20px;font-weight:900}
 /* stats */
 .stat{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px}
@@ -413,7 +414,7 @@ function kitchenTicket(o, round) {
 }
 function receipt(o, bill, dlv) {
   const st = S.settings, t = total(o), vat = r2(t * st.vat / (100 + st.vat));
-  printHTML(`<h1>${esc(st.name)}</h1><div class="c">Shop 09, CEO Building, DIP 1, Dubai</div><div class="c">Tel 058 181 5609</div>${st.trn ? `<div class="c">TRN ${esc(st.trn)}</div>` : ""}<hr><div class="c b">${bill ? "BILL" : "TAX INVOICE"}</div>${dlv ? `<div class="c xl">CASH ON DELIVERY</div><div class="c">Driver: ${esc((driverById(o.driver) || {}).name || "")}</div>` : ""}<div>No: ${o.no} · ${dt(o.closed || Date.now())}</div><div>${orderLabel(o)}${o.cust && o.cust.name ? " · " + esc(o.cust.name) : ""}</div>${o.type === "delivery" && o.cust ? `<div>${esc(o.cust.phone)}<br>${esc(o.cust.addr)}</div>` : ""}<hr><table>${live(o).map(i => `<tr><td>${i.qty}× ${esc(i.name)}${i.opt !== "Regular" ? " " + esc(i.opt) : ""}</td><td class="r">${money(i.price * i.qty)}</td></tr>`).join("")}</table><hr><table><tr><td>Subtotal</td><td class="r">${money(sub(o))}</td></tr>${o.disc ? `<tr><td>Discount</td><td class="r">-${money(o.disc)}</td></tr>` : ""}<tr><td>VAT ${st.vat}% (included)</td><td class="r">${money(vat)}</td></tr><tr><td class="xl">TOTAL</td><td class="r xl">${money(t)}</td></tr>${o.pay && !dlv ? `<tr><td>Paid by</td><td class="r">${o.pay === "COD" ? "Cash on delivery" : "Cash"}</td></tr>` : ""}${o.changeFor && dlv ? `<tr><td>Customer pays</td><td class="r">${money(o.changeFor)}</td></tr><tr><td>Change</td><td class="r">${money(o.changeFor - total(o))}</td></tr>` : ""}${o.cash ? `<tr><td>Cash given</td><td class="r">${money(o.cash)}</td></tr><tr><td>Change</td><td class="r">${money(o.cash - t)}</td></tr>` : ""}</table><hr><div class="c">Thank you · شكراً لزيارتكم</div>`);
+  printHTML(`<h1>${esc(st.name)}</h1><div class="c">Shop 09, CEO Building, DIP 1, Dubai</div><div class="c">Tel 058 181 5609</div>${st.trn ? `<div class="c">TRN ${esc(st.trn)}</div>` : ""}<hr><div class="c b">${bill ? "BILL" : "TAX INVOICE"}</div>${dlv ? `<div class="c xl">CASH ON DELIVERY</div><div class="c">Driver: ${esc((driverById(o.driver) || {}).name || "")}</div>` : ""}<div>No: ${o.no} · ${dt(o.closed || Date.now())}</div><div>${orderLabel(o)}${o.cust && o.cust.name ? " · " + esc(o.cust.name) : ""}</div>${o.type === "delivery" && o.cust ? `<div>${esc(o.cust.phone)}<br>${esc(o.cust.addr)}</div>` : ""}<hr><table>${live(o).map(i => `<tr><td>${i.qty}× ${esc(i.name)}${i.opt !== "Regular" ? " " + esc(i.opt) : ""}</td><td class="r">${money(i.price * i.qty)}</td></tr>`).join("")}</table><hr><table><tr><td>Subtotal</td><td class="r">${money(sub(o))}</td></tr>${o.disc ? `<tr><td>Discount</td><td class="r">-${money(o.disc)}</td></tr>` : ""}<tr><td>VAT ${st.vat}% (included)</td><td class="r">${money(vat)}</td></tr><tr><td class="xl">TOTAL</td><td class="r xl">${money(t)}</td></tr>${o.pay && !dlv ? `<tr><td>Paid by</td><td class="r">${o.pay === "COD" ? "Cash on delivery" : o.pay === "Card" ? "Card" : "Cash"}</td></tr>` : ""}${o.changeFor && dlv ? `<tr><td>Customer pays</td><td class="r">${money(o.changeFor)}</td></tr><tr><td>Change</td><td class="r">${money(o.changeFor - total(o))}</td></tr>` : ""}${o.cash ? `<tr><td>Cash given</td><td class="r">${money(o.cash)}</td></tr><tr><td>Change</td><td class="r">${money(o.cash - t)}</td></tr>` : ""}</table><hr><div class="c">Thank you · شكراً لزيارتكم</div>`);
   log(bill ? "Bill printed" : dlv ? "Delivery invoice printed" : "Receipt printed", "#" + o.no);
 }
 
@@ -723,7 +724,7 @@ function orderModal(id) {
     });
   });
   if (o.note) h += `<div class="small" style="margin-top:8px">📝 ${esc(o.note)}</div>`;
-  h += `<div style="margin-top:10px">${o.disc ? `<div class="row small"><span>Discount (${esc(o.discReason || "")})</span><span class="sp"></span><span>-${money(o.disc)}</span></div>` : ""}<div class="tot"><span>Total</span><span>${aed(total(o))}</span></div>${o.status === "done" ? `<div class="small muted">Paid: ${o.pay === "COD" ? "Cash on delivery" + (o.settled ? " · cash collected" : " · cash with driver") : "Cash"} · ${dt(o.closed)}</div>` : ""}</div>`;
+  h += `<div style="margin-top:10px">${o.disc ? `<div class="row small"><span>Discount (${esc(o.discReason || "")})</span><span class="sp"></span><span>-${money(o.disc)}</span></div>` : ""}<div class="tot"><span>Total</span><span>${aed(total(o))}</span></div>${o.status === "done" ? `<div class="small muted">Paid: ${o.pay === "COD" ? "Cash on delivery" + (o.settled ? " · cash collected" : " · cash with driver") : o.pay === "Card" ? "💳 Card" : "Cash"} · ${dt(o.closed)}</div>` : ""}</div>`;
   if (o.status === "cancelled") h += `<div class="card" style="margin-top:10px;background:var(--badbg);border-color:#f3c2bd"><b>Cancelled</b> · ${esc(o.cancel.reason)}<div class="small">${esc(o.cancel.remark)}</div><div class="small muted">By ${esc(o.cancel.by)} · ${dt(o.cancel.at)}</div></div>`;
   const n = nextAct(o);
   if (n) h += `<button class="btn ${n[2] === "amber" ? "" : n[2] === "blue" ? "b" : "g"} big1" style="margin-top:14px;${n[2] === "amber" ? "background:var(--warn);color:#fff" : ""}" data-a="${n[0]}" data-id="${o.id}">${n[1]}</button>`;
@@ -769,10 +770,12 @@ function payModal(o) {
   const t0 = sub(o);
   modal(`<div class="mh"><h3>💵 #${o.no} · ${o.type === "table" ? "Table " + o.table : TYPE[o.type]}</h3><button class="x" data-a="close">✕</button></div>
   <div style="text-align:center;margin:6px 0 10px"><div class="muted">Customer pays</div><div id="pTot" style="font-size:44px;font-weight:900">${aed(t0 - (o.disc || 0))}</div></div>
-  <div class="muted" style="font-weight:700;margin-bottom:6px">Money given by customer:</div>
+  <div class="seg" id="pMeth" style="margin-bottom:10px"><button class="on" data-m="Cash">💵 Cash</button><button data-m="Card">💳 Card</button></div>
+  <div id="pCashBox"><div class="muted" style="font-weight:700;margin-bottom:6px">Money given by customer:</div>
   <div class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr));gap:6px">${["exact", 50, 100, 200, 500].map(v => `<button class="btn o" style="min-height:56px;font-size:18px" data-quick="${v}">${v === "exact" ? "Exact" : v}</button>`).join("")}</div>
   <input id="pCash" type="number" min="0" inputmode="decimal" placeholder="or type amount" style="margin-top:8px;font-size:18px">
-  <div id="pChangeBox" style="text-align:center;margin-top:10px;font-size:22px;font-weight:900;color:var(--ok);min-height:32px"></div>
+  <div id="pChangeBox" style="text-align:center;margin-top:10px;font-size:22px;font-weight:900;color:var(--ok);min-height:32px"></div></div>
+  <div id="pCardBox" class="hid" style="text-align:center;margin:8px 0 4px;font-weight:700">💳 Take the payment on the card machine, then tap Paid.</div>
   <div class="err" id="pErr"></div>
   <button class="btn g big1" id="pOk" style="margin-top:8px">✅ Paid</button>
   <details class="more"><summary>⋯ Discount / no receipt</summary>
@@ -782,16 +785,18 @@ function payModal(o) {
   const disc = () => Math.min(t0, Math.max(0, r2(+$("#pDisc").value || 0)));
   const upd = () => { const tt = r2(t0 - disc()), c = +$("#pCash").value || 0; $("#pTot").textContent = aed(tt); $("#pChangeBox").textContent = c ? (c >= tt ? "Give back: " + aed(c - tt) : "Not enough money") : ""; $("#pChangeBox").style.color = c && c < tt ? "var(--bad)" : "var(--ok)"; };
   ["pDisc", "pCash"].forEach(i => $("#" + i).oninput = upd);
+  let meth = "Cash";
+  document.querySelectorAll("#pMeth button").forEach(b => b.onclick = () => { meth = b.dataset.m; document.querySelectorAll("#pMeth button").forEach(x => x.classList.toggle("on", x === b)); $("#pCashBox").classList.toggle("hid", meth === "Card"); $("#pCardBox").classList.toggle("hid", meth !== "Card"); if (meth === "Card") $("#pCash").value = ""; $("#pOk").textContent = meth === "Card" ? "✅ Paid by card" : "✅ Paid"; $("#pErr").textContent = ""; upd(); });
   document.querySelectorAll("[data-quick]").forEach(b => b.onclick = () => { $("#pCash").value = b.dataset.quick === "exact" ? r2(t0 - disc()) : b.dataset.quick; upd(); });
   $("#pOk").onclick = () => {
-    const d = disc(), dr = $("#pDiscR").value.trim(), c = +$("#pCash").value || 0;
+    const d = disc(), dr = $("#pDiscR").value.trim(), c = meth === "Card" ? 0 : (+$("#pCash").value || 0);
     if (d > 0 && dr.length < 3) { $("#pErr").textContent = "Write the reason for the discount."; document.querySelector("details.more").open = true; return; }
     if (c && c < t0 - d) return $("#pErr").textContent = "Money given is less than the total.";
-    o.disc = d; o.discReason = d ? dr : ""; o.cash = c || null; o.status = "done"; o.closed = Date.now(); o.pay = "Cash"; o.closedBy = S.user.name;
-    log("Order paid", "#" + o.no + " · " + aed(total(o)) + (d ? " · discount " + aed(d) + " (" + dr + ")" : ""));
+    o.disc = d; o.discReason = d ? dr : ""; o.cash = c || null; o.status = "done"; o.closed = Date.now(); o.pay = meth; o.closedBy = S.user.name;
+    log("Order paid", "#" + o.no + " · " + aed(total(o)) + " · " + meth + (d ? " · discount " + aed(d) + " (" + dr + ")" : ""));
     const pr = $("#pPrint").checked;
     save(); closeModal(); render(); if (pr) receipt(o);
-    toast("✅ #" + o.no + " paid · " + aed(total(o)));
+    toast("✅ #" + o.no + " paid " + (meth === "Card" ? "by card" : "cash") + " · " + aed(total(o)));
   };
 }
 
@@ -954,7 +959,7 @@ VIEWS.reports = () => {
   <div class="grid g4">${stat("Sales", aed(sales), done.length + " orders")}${stat("Average order", aed(done.length ? sales / done.length : 0))}${stat("Discounts given", aed(disc))}${stat("Cancelled", canc.length + " orders", aed(canc.reduce((s, o) => s + total(o), 0)))}${stat("Modified", new Set(mods.map(x => x.o.id)).size + " orders", "value change " + aed(mods.reduce((s, x) => s + x.m.after - x.m.before, 0)))}${stat("Purchases", aed(purT), pur.length + " bills")}${stat("Sales − purchases", aed(sales - purT))}</div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));margin-top:12px">
     <div class="card"><h3>Sales by ${multiDay ? "day" : "hour"}</h3><div class="bars" style="margin-bottom:22px">${bars.map(x => `<div style="height:${x.v / mx * 100}%" title="${x.l} · ${aed(x.v)}"><span>${x.l}</span></div>`).join("")}</div></div>
-    <div class="card"><h3>By order type</h3><table class="t">${byType.map(x => `<tr><td>${TYPE[x.t]}</td><td>${x.n} orders</td><td class="r"><b>${aed(x.v)}</b></td></tr>`).join("")}<tr><td>💵 Cash at counter</td><td>${done.filter(o => o.pay === "Cash").length}</td><td class="r">${aed(done.filter(o => o.pay === "Cash").reduce((s, o) => s + total(o), 0))}</td></tr><tr><td>🛵 Cash on delivery</td><td>${done.filter(o => o.pay === "COD").length}</td><td class="r">${aed(done.filter(o => o.pay === "COD").reduce((s, o) => s + total(o), 0))}</td></tr></table></div>
+    <div class="card"><h3>By order type</h3><table class="t">${byType.map(x => `<tr><td>${TYPE[x.t]}</td><td>${x.n} orders</td><td class="r"><b>${aed(x.v)}</b></td></tr>`).join("")}<tr><td>💵 Cash at counter</td><td>${done.filter(o => o.pay === "Cash").length}</td><td class="r">${aed(done.filter(o => o.pay === "Cash").reduce((s, o) => s + total(o), 0))}</td></tr><tr><td>💳 Card at counter</td><td>${done.filter(o => o.pay === "Card").length}</td><td class="r">${aed(done.filter(o => o.pay === "Card").reduce((s, o) => s + total(o), 0))}</td></tr><tr><td>🛵 Cash on delivery</td><td>${done.filter(o => o.pay === "COD").length}</td><td class="r">${aed(done.filter(o => o.pay === "COD").reduce((s, o) => s + total(o), 0))}</td></tr></table></div>
     <div class="card"><h3>Top 5 dishes</h3><div class="blist">${its.slice(0, 5).map(x => `<div class="bl"><span style="width:44%">${esc(x.name)}${x.opt !== "Regular" ? " (" + esc(x.opt) + ")" : ""}</span><i style="width:${x.v / Math.max(1, its[0] ? its[0].v : 1) * 30}%"></i><span class="sp"></span><span class="small muted">${x.q}×</span><b>${money(x.v)}</b></div>`).join("") || `<p class="muted">No sales</p>`}</div></div>
     <div class="card"><h3>Purchases by category</h3><table class="t">${Object.entries(pcat).sort((x, y) => y[1] - x[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${aed(v)}</td></tr>`).join("") || `<tr><td class="muted">No purchases</td></tr>`}</table></div>
     <div class="card"><h3>Delivery performance</h3><div class="grid" style="grid-template-columns:repeat(3,1fr)"><div><div class="small muted">Average time</div><b style="font-size:22px">${avgMin} min</b></div><div><div class="small muted">On time</div><b style="font-size:22px">${withEta.length ? Math.round(onTime / withEta.length * 100) : 0}%</b></div><div><div class="small muted">Failed</div><b style="font-size:22px">${failedN}</b></div></div></div>
@@ -981,11 +986,13 @@ VIEWS.closeday = () => {
   const open = S.orders.filter(o => ["new", "open", "ready", "out"].includes(o.status)).length;
   const pendDrv = S.orders.filter(o => o.type === "delivery" && o.status === "done" && !o.settled).reduce((s, o) => s + total(o), 0);
   const exp = r2(S.settings.float + cashSales + drvCash - cashPur);
+  const cardSales = S.orders.filter(o => o.status === "done" && o.pay === "Card" && o.closed > from).reduce((s, o) => s + total(o), 0);
   const last = S.closes.slice(-5).reverse();
   return `<h2>Close day</h2>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
   <div class="card"><h3>Cash drawer since ${from ? dt(from) : "the start"}</h3>
     <table class="t"><tr><td>Opening float</td><td class="r">${aed(S.settings.float)}</td></tr><tr><td>+ Cash sales at counter</td><td class="r">${aed(cashSales)}</td></tr><tr><td>+ Cash collected from drivers</td><td class="r">${aed(drvCash)}</td></tr><tr><td>− Purchases paid in cash</td><td class="r">${aed(cashPur)}</td></tr><tr><td><b>Expected in drawer</b></td><td class="r"><b>${aed(exp)}</b></td></tr></table>
+    ${cardSales ? `<p class="small" style="margin:6px 0 0">💳 Card sales (check with the card machine total): <b>${aed(cardSales)}</b></p>` : ""}
     ${open ? `<div class="err">⚠ ${open} order(s) are still open. Close them first or they move to tomorrow.</div>` : ""}
     ${pendDrv ? `<div class="err">⚠ ${aed(pendDrv)} is still with drivers. Collect it first in the Delivery tab.</div>` : ""}
     <label>Cash counted in drawer (AED)</label><input id="zCount" type="number" inputmode="decimal" placeholder="Count the drawer and type the total">
@@ -1281,7 +1288,7 @@ Thank you!`, "Ask customer for location", "Customer");
     const canc = S.orders.filter(o => o.status === "cancelled" && o.cancel.at > from);
     const z = {id: uid(), at: now, from, by: S.user.name, expected: exp, counted: +c, diff, note};
     S.closes.push(z); log("Day closed", "Expected " + aed(exp) + ", counted " + aed(+c) + (diff ? ", difference " + aed(diff) + " – " + note : "")); save(); render();
-    const zprint = () => printHTML(`<h1>DAY CLOSING</h1><div class="c">${esc(S.settings.name)}</div><div class="c">${dt(from || now)} → ${dt(now)}</div><hr><table><tr><td>Orders</td><td class="r">${done.length}</td></tr><tr><td>Sales</td><td class="r">${money(done.reduce((s, o) => s + total(o), 0))}</td></tr><tr><td>Cancelled</td><td class="r">${canc.length}</td></tr></table><hr><table><tr><td>Expected cash</td><td class="r">${money(exp)}</td></tr><tr><td>Counted</td><td class="r">${money(+c)}</td></tr><tr><td class="b">Difference</td><td class="r b">${money(diff)}</td></tr></table>${note ? `<div>Note: ${esc(note)}</div>` : ""}<hr><div class="c">Closed by ${esc(S.user.name)}</div>`);
+    const zprint = () => printHTML(`<h1>DAY CLOSING</h1><div class="c">${esc(S.settings.name)}</div><div class="c">${dt(from || now)} → ${dt(now)}</div><hr><table><tr><td>Orders</td><td class="r">${done.length}</td></tr><tr><td>Sales</td><td class="r">${money(done.reduce((s, o) => s + total(o), 0))}</td></tr><tr><td>Cash at counter</td><td class="r">${money(done.filter(o => o.pay === "Cash").reduce((s, o) => s + total(o), 0))}</td></tr><tr><td>Card</td><td class="r">${money(done.filter(o => o.pay === "Card").reduce((s, o) => s + total(o), 0))}</td></tr><tr><td>Cash on delivery</td><td class="r">${money(done.filter(o => o.pay === "COD").reduce((s, o) => s + total(o), 0))}</td></tr><tr><td>Cancelled</td><td class="r">${canc.length}</td></tr></table><hr><table><tr><td>Expected cash</td><td class="r">${money(exp)}</td></tr><tr><td>Counted</td><td class="r">${money(+c)}</td></tr><tr><td class="b">Difference</td><td class="r b">${money(diff)}</td></tr></table>${note ? `<div>Note: ${esc(note)}</div>` : ""}<hr><div class="c">Closed by ${esc(S.user.name)}</div>`);
     if (autoP()) zprint(); toast("Day closed", autoP() ? null : "🖨️ Print", zprint);
   },
   addPurchase: () => {
