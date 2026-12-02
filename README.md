@@ -16,3 +16,7 @@ Close the browser fully before opening the shortcut.
 
 ## Data
 POS data is stored in the browser on the terminal. Take a backup daily: ☰ → Settings & backup → Backup now.
+
+## Cloud (Supabase)
+All devices (terminal, waiter phones, owner phone) and the website share one Supabase database.
+Setup: run `supabase-setup.sql` in the Supabase SQL Editor, create a staff login ending in `@almuhajer.staff`, and turn off public sign-ups.

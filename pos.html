@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Al Muhajer POS</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.100.0/dist/umd/supabase.min.js"></script>
 <meta name="theme-color" content="#1d1714">
 <style>
 :root{--red:#E2302A;--red2:#b8231e;--ink:#1d1714;--mute:#6f6259;--bg:#f4efe8;--card:#fff;--line:#e4d9cc;--ok:#1d8a4c;--okbg:#e3f4ea;--warn:#b86e00;--warnbg:#fff1d6;--bad:#c0281f;--badbg:#fde4e1;--blue:#1f5fa8;--bluebg:#e3eefb;--sat:#F5B544}
@@ -245,6 +246,7 @@ details.more summary::-webkit-details-marker{display:none}
     <div class="brand"><img id="hdrLogo" alt=""><span>Al Muhajer</span></div>
     <nav class="tabs" id="tabs"></nav>
     <div class="hright">
+      <span id="cloudDot" class="chip" style="background:#3a2d26;color:#cbbcad" title="Cloud sync">☁ …</span>
       <span class="clock" id="clock"></span>
       <button class="hbtn" data-a="menuOpen" aria-label="More">☰</button>
     </div>
@@ -312,8 +314,9 @@ function load() {
 function save() {
   S.log = S.log.filter(l => l.t > Date.now() - YEAR);
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("Storage is full. Please take a backup."); }
+  if (typeof schedulePush === "function") schedulePush();
 }
-function log(a, d) { S.log.push({t: Date.now(), u: S.user ? S.user.name + " (" + S.user.role + ")" : "System", a, d: d || ""}); }
+function log(a, d) { S.log.push({id: uid(), t: Date.now(), u: S.user ? S.user.name + " (" + S.user.role + ")" : "System", a, d: d || ""}); }
 const byId = id => S.orders.find(o => o.id === id);
 const menuById = id => S.menu.find(m => m.id === id);
 const driverById = id => S.drivers.find(d => d.id === id);
@@ -402,9 +405,10 @@ function printHTML(body) {
 }
 function orderLabel(o) { return o.type === "table" ? "TABLE " + o.table : o.type === "delivery" ? "DELIVERY" : "TAKEAWAY"; }
 function kitchenTicket(o, round) {
+  o.kp = [...new Set((o.kp || []).concat(round == null ? o.items.map(i => i.round || 1) : [round]))];
   const its = live(o).filter(i => round == null || i.round === round);
   const add = round && round > 1 ? `<div class="c xl">** ADDED ITEMS **</div>` : "";
-  printHTML(`<div class="c xl">${orderLabel(o)}</div><div class="c b">Order #${o.no}</div><div class="c">${dt(Date.now())}</div>${add}<hr><table>${its.map(i => `<tr><td class="xl">${i.qty}×</td><td class="xl">${esc(i.name)}${i.opt !== "Regular" ? " (" + esc(i.opt) + ")" : ""}${i.note ? `<div class="b">→ ${esc(i.note)}</div>` : ""}<div class="ar">${esc(i.ar)}</div></td></tr>`).join("")}</table>${o.note ? `<hr><div class="b">NOTE: ${esc(o.note)}</div>` : ""}<hr><div class="c">By ${esc(S.user ? S.user.name : "")}</div>`);
+  printHTML(`<div class="c xl">${orderLabel(o)}</div><div class="c b">Order #${o.no}</div><div class="c">${dt(Date.now())}</div>${add}<hr><table>${its.map(i => `<tr><td class="xl">${i.qty}×</td><td class="xl">${esc(i.name)}${i.opt !== "Regular" ? " (" + esc(i.opt) + ")" : ""}${i.note ? `<div class="b">→ ${esc(i.note)}</div>` : ""}<div class="ar">${esc(i.ar)}</div></td></tr>`).join("")}</table>${o.note ? `<hr><div class="b">NOTE: ${esc(o.note)}</div>` : ""}<hr><div class="c">By ${esc((round && round > 1 ? ((o.items.find(i => i.round === round) || {}).by) : o.by) || (S.user ? S.user.name : ""))}</div>`);
   log("Kitchen ticket printed", "#" + o.no + (round ? " round " + round : ""));
 }
 function receipt(o, bill, dlv) {
@@ -633,7 +637,8 @@ function addToCart(m, oi) {
   refreshCart(); toast("Added " + m.en + (o[0] !== "Regular" ? " · " + o[0] : ""));
 }
 function changeTicket(o, adds, rems) {
-  printHTML(`<div class="c xl">${orderLabel(o)}</div><div class="c b">Order #${o.no}</div><div class="c">${dt(Date.now())}</div><div class="c xl">** ORDER CHANGED **</div><hr>${adds.length ? `<div class="b">ADD:</div><table>${adds.map(i => `<tr><td class="xl">+${i.qty}</td><td class="xl">${esc(i.name)}${i.opt !== "Regular" ? " (" + esc(i.opt) + ")" : ""}${i.note ? `<div class="b">→ ${esc(i.note)}</div>` : ""}</td></tr>`).join("")}</table>` : ""}${rems.length ? `<hr><div class="b">CANCEL / DO NOT MAKE:</div><table>${rems.map(i => `<tr><td class="xl">−${i.qty}</td><td class="xl">${esc(i.name)}${i.opt !== "Regular" ? " (" + esc(i.opt) + ")" : ""}</td></tr>`).join("")}</table>` : ""}<hr><div class="c">By ${esc(S.user ? S.user.name : "")}</div>`);
+  o.kpm = (o.mods || []).length; o.kp = [...new Set(o.items.map(i => i.round || 1))];
+  printHTML(`<div class="c xl">${orderLabel(o)}</div><div class="c b">Order #${o.no}</div><div class="c">${dt(Date.now())}</div><div class="c xl">** ORDER CHANGED **</div><hr>${adds.length ? `<div class="b">ADD:</div><table>${adds.map(i => `<tr><td class="xl">+${i.qty}</td><td class="xl">${esc(i.name)}${i.opt !== "Regular" ? " (" + esc(i.opt) + ")" : ""}${i.note ? `<div class="b">→ ${esc(i.note)}</div>` : ""}</td></tr>`).join("")}</table>` : ""}${rems.length ? `<hr><div class="b">CANCEL / DO NOT MAKE:</div><table>${rems.map(i => `<tr><td class="xl">−${i.qty}</td><td class="xl">${esc(i.name)}${i.opt !== "Regular" ? " (" + esc(i.opt) + ")" : ""}</td></tr>`).join("")}</table>` : ""}<hr><div class="c">By ${esc(((o.mods || []).slice(-1)[0] || {}).by || (S.user ? S.user.name : ""))}</div>`);
   log("Change ticket printed", "#" + o.no);
 }
 function saveModify() {
@@ -685,7 +690,7 @@ function sendCart() {
   if (cart.type === "table" && tableOrder(+cart.table)) return toast("That table is already busy");
   if (cart.type === "delivery" && (!normPhone(c.phone) || !c.addr.trim())) return toast("Phone and address are needed for delivery");
   if (cart.type === "delivery" && c.loc && c.loc.trim() && !normLoc(c.loc)) return toast("The location must be a Google Maps link or coordinates");
-  const o = {id: uid(), no: ++S.seq, type: cart.type, src: "counter", table: cart.type === "table" ? +cart.table : null, cust: cart.type === "table" ? null : {name: c.name.trim(), phone: c.phone.trim(), addr: c.addr.trim(), loc: normLoc(c.loc)}, items: cart.items.map(i => ({...i, round: 1})), note: cart.note.trim(), created: Date.now(), status: "open", pay: cart.type === "delivery" ? "COD" : null, by: S.user.name, disc: 0};
+  const o = {id: uid(), no: nextNo(), type: cart.type, src: "counter", table: cart.type === "table" ? +cart.table : null, cust: cart.type === "table" ? null : {name: c.name.trim(), phone: c.phone.trim(), addr: c.addr.trim(), loc: normLoc(c.loc)}, items: cart.items.map(i => ({...i, round: 1})), note: cart.note.trim(), created: Date.now(), status: "open", pay: cart.type === "delivery" ? "COD" : null, by: S.user.name, disc: 0};
   if (o.type === "delivery") { o.accepted = o.created; o.eta = o.created + (cart.eta || etaMin()) * 60e3; o.changeFor = cart.changeFor || null; }
   if (o.cust && normPhone(o.cust.phone)) { const old = S.customers[normPhone(o.cust.phone)] || {}; S.customers[normPhone(o.cust.phone)] = {name: o.cust.name || old.name || "", addr: o.cust.addr || old.addr || "", loc: o.cust.loc || old.loc || ""}; }
   S.orders.push(o);
@@ -1133,7 +1138,8 @@ VIEWS.settings = () => {
   <div class="card"><h3>Backup</h3>
     <p class="muted">Download a full copy of all data (orders, menu, purchases, drivers, log). Keep copies on a USB stick or Google Drive.</p>
     <div class="acts"><button class="btn g" data-a="backup">⬇ Backup now</button><label class="btn o" style="margin:0;color:var(--ink)">⬆ Restore backup<input type="file" id="restoreFile" accept=".json" class="hid"></label></div>
-    <p class="muted small" style="margin-top:14px">⚠ Data is saved on this computer only. Take a backup every day until the cloud sync is added.</p>
+    <h3 style="margin-top:16px">Cloud</h3><p class="muted small" id="cloudInfo">${cloudInfo()}</p>
+    <div class="acts"><button class="btn o" data-a="syncNow">🔄 Sync now</button>${cloud.on ? `<button class="btn o" data-a="cloudOff">Disconnect this device</button>` : `<button class="btn o" data-a="cloudOnAgain">Connect to cloud</button>`}</div>
     <div class="acts"><button class="btn o" data-a="clearAll">🗑 Delete all orders (keep menu)</button></div>
   </div></div>`;
 };
@@ -1174,7 +1180,7 @@ const ACT = {
   close: () => closeModal(),
   veil: (d, el, e) => { if (e.target === el) closeModal(); },
   accept: d => { const o = byId(d.id); modal(`<div class="mh"><h3>Accept #${o.no}</h3><button class="x" data-a="close">✕</button></div><p class="muted" style="margin-top:0">${esc(o.cust.name || "")} · ${esc(o.cust.addr)} · <b>${aed(total(o))}</b></p><h3>How long until delivery?</h3><div class="grid g4">${[20, 30, 45, 60, 90].map(m => `<button class="btn ${m === etaMin() ? "g" : "o"}" style="min-height:64px;font-size:18px" data-a="doAccept" data-id="${o.id}" data-m="${m}">${m} min</button>`).join("")}</div>`); },
-  doAccept: d => { const o = byId(d.id); o.status = "open"; o.accepted = Date.now(); o.eta = o.accepted + +d.m * 60e3; o.no = o.no || ++S.seq; log("Online order accepted", "#" + o.no + " · " + aed(total(o))); save(); closeModal(); render(); if (autoP()) kitchenTicket(o, 1); toast("#" + o.no + " accepted · due " + tm(o.eta), "Message customer", () => waCust(o, "confirm")); },
+  doAccept: d => { const o = byId(d.id); o.status = "open"; o.accepted = Date.now(); o.eta = o.accepted + +d.m * 60e3; o.no = o.no || nextNo(); log("Online order accepted", "#" + o.no + " · " + aed(total(o))); save(); closeModal(); render(); if (autoP()) kitchenTicket(o, 1); toast("#" + o.no + " accepted · due " + tm(o.eta), "Message customer", () => waCust(o, "confirm")); },
   markReady: d => { const o = byId(d.id); o.status = "ready"; o.readyAt = Date.now(); log(o.type === "table" ? "Table served" : "Order ready", "#" + o.no); save(); closeModal(); render();
  },
   addMore: d => { const o = byId(d.id); closeModal(); startCart(o.type, {modify: o.id, items: live(o).map(i => ({...i, orig: i.qty}))}); },
@@ -1250,7 +1256,7 @@ Thank you!`, "Ask customer for location", "Customer");
   voidItem: d => { const o = byId(d.id), it = o.items.find(i => i.k === d.k); reasonModal("Remove " + it.qty + "× " + it.name, "From order #" + o.no + " · " + aed(it.qty * it.price), info => { if (live(o).length === 1) { $("#rErr").textContent = "This is the last item. Cancel the whole order instead."; return; } it.void = info; log("Item removed", "#" + o.no + " · " + it.qty + "× " + it.name + " · " + info.reason + " – " + info.remark); save(); render(); orderModal(o.id); }); },
   settle: d => settleModal(driverById(d.d)),
   simWeb: () => {
-    const o = webOrder(S); o.no = ++S.seq; S.orders.push(o); log("Online order received", "#" + o.no + " · " + aed(total(o)));
+    const o = webOrder(S); o.no = nextNo(); S.orders.push(o); log("Online order received", "#" + o.no + " · " + aed(total(o)));
     if (S.settings.autoAccept) { o.status = "open"; o.accepted = Date.now(); o.eta = o.accepted + etaMin() * 60e3; log("Online order auto-accepted", "#" + o.no); if (autoP()) kitchenTicket(o, 1); }
     save(); beep(); render();
     toast(S.settings.autoAccept ? "🔔 Online order #" + o.no + " sent to kitchen" : "🔔 New online order #" + o.no + " – tap to accept", S.settings.autoAccept ? "Choose driver" : null, () => assignModal(o));
@@ -1260,6 +1266,9 @@ Thank you!`, "Ask customer for location", "Customer");
   logout: () => { log("Logged out", ""); S.user = null; save(); closeModal(); showLogin(); },
   rep: d => { ui.rep = d.r; render(); },
   statOpen: d => statOpen(d.k),
+  syncNow: () => { if (!cloud.on) return toast("This device is not connected to the cloud"); pushSync(true); pullSince(); toast("Syncing…"); },
+  cloudOff: () => ask("Disconnect this device from the cloud? It will stop sharing orders with the other devices.", "Disconnect", async () => { try { await sb.auth.signOut(); } catch (e) {} localStorage.setItem(KEY + "_local", "1"); location.reload(); }, true),
+  cloudOnAgain: () => { localStorage.removeItem(KEY + "_local"); location.reload(); },
   setRange: d => { ui[d.k] = d.v; render(); },
   print: () => window.print(),
   closeDay: d => {
@@ -1425,11 +1434,247 @@ function showSetup() {
     S.setup = true; log("Setup done", S.settings.name); save(); location.reload();
   };
 }
+/* ---------- cloud sync (Supabase) ---------- */
+const SB_URL = "https://zhnjjgccifucbeitynta.supabase.co";
+const SB_KEY = "sb_publishable_hqQSG5pfDutOnQgzDF0PZA_IWgwbkYQ";
+const STAFF_DOMAIN = "@almuhajer.staff";
+let sb = null;
+const cloud = {on: false, pending: 0, busy: false, err: "", last: 0, live: false};
+let H = {}, POOL = [], pushT = 0, renderT = 0, initialDone = false;
+function canon(v) {
+  if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
+  if (v && typeof v === "object") return "{" + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}";
+  return v === undefined ? "null" : JSON.stringify(v);
+}
+function hsh(v) { const s = canon(v); let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + s.length.toString(36); }
+function loadH() { try { return JSON.parse(localStorage.getItem(KEY + "_sync")) || {}; } catch (e) { return {}; } }
+function saveH() { try { localStorage.setItem(KEY + "_sync", JSON.stringify(H)); } catch (e) {} }
+function cloudInfo() {
+  if (!cloud.on) return "This device works on its own (not connected to the cloud). Orders here are not shared with other devices.";
+  return "Connected. Orders, menu, drivers and reports are shared with all devices." + (cloud.last ? " Last sync " + tm(cloud.last) + "." : "") + (cloud.pending ? " " + cloud.pending + " change(s) waiting to upload." : "") + (cloud.err ? " Problem: " + cloud.err : "");
+}
+function drawDot() {
+  const el = $("#cloudDot"); if (!el) return;
+  if (!cloud.on) { el.textContent = "☁ Offline mode"; el.style.background = "#3a2d26"; el.style.color = "#cbbcad"; return; }
+  if (cloud.pending || cloud.err || !navigator.onLine) { el.textContent = "☁ " + (navigator.onLine ? "Saving…" : "No internet"); el.style.background = "#b86e00"; el.style.color = "#fff"; }
+  else { el.textContent = "☁ Synced"; el.style.background = "#1d8a4c"; el.style.color = "#fff"; }
+}
+/* every piece of data becomes one row: kind + id */
+function eachDoc(fn) {
+  const old = Date.now() - 2 * DAY;
+  S.orders.forEach(o => fn("order", o.id, o, ["done", "cancelled"].includes(o.status) && (o.closed || (o.cancel || {}).at || o.created) < old));
+  S.purchases.forEach(p => fn("purchase", p.id, p, false));
+  S.drivers.forEach(d => fn("driver", d.id, d, false));
+  S.settlements.forEach(x => fn("settlement", x.id, x, true));
+  S.closes.forEach(x => fn("close", x.id, x, true));
+  S.log.forEach(l => fn("log", l.id, l, true));
+  Object.keys(S.customers).forEach(k => fn("customer", k, S.customers[k], false));
+  fn("menu", "main", {menu: S.menu, cats: S.cats}, false);
+  fn("config", "main", {settings: S.settings, pcats: S.pcats, setup: !!S.setup}, false);
+}
+function schedulePush() { if (!cloud.on) return; clearTimeout(pushT); pushT = setTimeout(() => pushSync(), 400); }
+async function pushSync(force) {
+  if (!cloud.on || !initialDone) return;
+  if (cloud.busy) { schedulePush(); return; }
+  cloud.busy = true;
+  const ups = [], keys = new Set();
+  eachDoc((kind, id, obj, frozen) => { const key = kind + ":" + id; keys.add(key); if (frozen && H[key] && !force) return; const h = hsh(obj); if (H[key] !== h) ups.push({key, h, row: {kind, id, data: obj}}); });
+  const dels = Object.keys(H).filter(k => !keys.has(k));
+  cloud.pending = ups.length + dels.length; drawDot();
+  try {
+    for (let i = 0; i < ups.length; i += 200) {
+      const part = ups.slice(i, i + 200);
+      const {error} = await sb.from("pos_docs").upsert(part.map(x => x.row));
+      if (error) throw error;
+      part.forEach(x => H[x.key] = x.h);
+    }
+    const byKind = {};
+    dels.forEach(k => { const i = k.indexOf(":"); (byKind[k.slice(0, i)] = byKind[k.slice(0, i)] || []).push(k.slice(i + 1)); });
+    for (const kind of Object.keys(byKind)) {
+      const ids = byKind[kind];
+      for (let i = 0; i < ids.length; i += 200) {
+        const {error} = await sb.from("pos_docs").delete().eq("kind", kind).in("id", ids.slice(i, i + 200));
+        if (error) throw error;
+        ids.slice(i, i + 200).forEach(id => delete H[kind + ":" + id]);
+      }
+    }
+    cloud.pending = 0; cloud.err = ""; cloud.last = Date.now();
+  } catch (e) { cloud.err = (e && e.message) || "upload failed"; setTimeout(() => pushSync(), 10000); }
+  saveH(); cloud.busy = false; drawDot();
+}
+function localDoc(kind, id) {
+  const arr = {order: S.orders, purchase: S.purchases, driver: S.drivers, settlement: S.settlements, close: S.closes, log: S.log}[kind];
+  if (arr) return arr.find(x => x.id === id);
+  if (kind === "customer") return S.customers[id];
+  if (kind === "menu") return {menu: S.menu, cats: S.cats};
+  if (kind === "config") return {settings: S.settings, pcats: S.pcats, setup: !!S.setup};
+}
+function setDoc(kind, id, data) {
+  const arr = {order: S.orders, purchase: S.purchases, driver: S.drivers, settlement: S.settlements, close: S.closes, log: S.log}[kind];
+  if (arr) { const i = arr.findIndex(x => x.id === id); if (data == null) { if (i >= 0) arr.splice(i, 1); } else if (i >= 0) arr[i] = data; else arr.push(data); if (kind === "order") S.orders.sort((a, b) => a.created - b.created); if (kind === "log") S.log.sort((a, b) => a.t - b.t); return; }
+  if (kind === "customer") { if (data == null) delete S.customers[id]; else S.customers[id] = data; return; }
+  if (kind === "menu" && data) { S.menu = data.menu || S.menu; S.cats = data.cats || S.cats; return; }
+  if (kind === "config" && data) { S.settings = Object.assign(S.settings, data.settings || {}); S.pcats = data.pcats || S.pcats; S.setup = data.setup || S.setup; }
+}
+/* apply a change that came from another device */
+function applyRemote(kind, id, data, isLive) {
+  const key = kind + ":" + id, loc = localDoc(kind, id);
+  if (data == null) { if (!H[key] && !loc) return; if (loc && H[key] && hsh(loc) !== H[key]) return; setDoc(kind, id, null); delete H[key]; return true; }
+  const hr = hsh(data);
+  if (H[key] === hr) return;
+  if (loc && H[key] && hsh(loc) !== H[key]) return;
+  const before = kind === "order" && loc ? {status: loc.status, billAsked: loc.billAsked} : null;
+  setDoc(kind, id, data); H[key] = hr;
+  if (kind === "order" && isLive) remoteOrderEvents(data, before);
+  return true;
+}
+function remoteOrderEvents(o, before) {
+  if (isWaiter()) return;
+  if (o.billAsked && !(before && before.billAsked) && o.status !== "done") { beep(); toast("🧾 Table " + o.table + " wants the bill"); }
+  if (!before && o.status === "open" && o.created > Date.now() - 3600e3) { beep(); toast("🔔 New order #" + o.no + (o.table ? " · Table " + o.table : "") + " from " + (o.by || "another device")); }
+  if (!before && o.status === "new") { beep(); toast("🔔 New online order #" + o.no); }
+  if (!autoP() || !["open", "ready", "out"].includes(o.status) || o.created < Date.now() - 6 * 3600e3) return;
+  const mods = (o.mods || []).length;
+  if (mods > (o.kpm || 0)) {
+    const m = o.mods[mods - 1];
+    setTimeout(() => { changeTicket(o, m.adds || [], m.rems || []); save(); }, 300);
+    return;
+  }
+  const rounds = [...new Set(live(o).map(i => i.round || 1))].filter(r => !(o.kp || []).includes(r));
+  rounds.forEach((r, i) => setTimeout(() => { kitchenTicket(o, r); save(); }, 300 + i * 1500));
+}
+function afterRemote() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+  saveH(); clearTimeout(renderT);
+  renderT = setTimeout(() => { if (!S.user || $("#app").classList.contains("hid")) return; if (view === "order" || $("#modal").innerHTML) renderTabs(); else render(); }, 150);
+}
+async function pullAll(since) {
+  let from = 0, n = 0;
+  const step = 1000, stamp = new Date(Date.now() - 5000).toISOString();
+  for (;;) {
+    let q = sb.from("pos_docs").select("kind,id,data,updated_at").order("updated_at", {ascending: true}).range(from, from + step - 1);
+    if (since) q = q.gt("updated_at", since);
+    const {data, error} = await q;
+    if (error) throw error;
+    data.forEach(row => { if (applyRemote(row.kind, row.id, row.data, false)) n++; });
+    if (data.length < step) break;
+    from += step;
+  }
+  localStorage.setItem(KEY + "_pulled", stamp);
+  return n;
+}
+async function pullSince() {
+  if (!cloud.on) return;
+  try { const n = await pullAll(localStorage.getItem(KEY + "_pulled")); if (n) afterRemote(); cloud.err = ""; cloud.last = Date.now(); } catch (e) { cloud.err = (e && e.message) || "download failed"; }
+  drawDot();
+}
+async function refillPool() {
+  if (!cloud.on) return;
+  try { while (POOL.length < 1) { const {data, error} = await sb.rpc("next_order_no"); if (error) throw error; POOL.push(+data); } } catch (e) {}
+}
+function nextNo() {
+  const maxLocal = S.orders.reduce((m, o) => Math.max(m, o.no || 0), S.seq || 1000);
+  let n = POOL.length ? POOL.shift() : maxLocal + 1;
+  if (n <= maxLocal && !POOL.length) n = maxLocal + 1;
+  S.seq = Math.max(S.seq || 0, n); refillPool();
+  return n;
+}
+/* website orders */
+async function importWeb(row) {
+  if (isWaiter() || !row || row.processed) return;
+  const {data, error} = await sb.from("web_orders").update({processed: true}).eq("id", row.id).eq("processed", false).select();
+  if (error || !data || !data.length) return;
+  const d = row.data || {}, items = [];
+  (d.items || []).forEach(it => {
+    const m = menuById(it.mid); let opt = it.opt || "Regular", price = +it.price || 0;
+    if (m) { const o = m.opts.find(x => x[0] === opt) || m.opts[0]; opt = o[0]; price = o[1]; }
+    items.push({k: uid(), mid: it.mid, name: m ? m.en : String(it.name || "Item"), ar: m ? m.ar : "", opt, price, qty: Math.max(1, Math.min(99, +it.qty || 1)), round: 1, note: ""});
+  });
+  if (!items.length) return;
+  const type = d.mode === "Delivery" ? "delivery" : "takeaway";
+  const o = {id: uid(), no: nextNo(), type, src: "web", cust: {name: String(d.name || "").slice(0, 60), phone: String(d.phone || "").slice(0, 20), addr: String(d.addr || "").slice(0, 300), loc: normLoc(d.loc)}, items, note: ((d.mode === "Dine-in" ? "Dine-in. " : d.mode === "Pickup" ? "Pickup. " : "") + String(d.note || "")).slice(0, 300), created: Date.parse(row.created_at) || Date.now(), status: "new", pay: type === "delivery" ? "COD" : null, by: "Website", disc: 0};
+  if (S.settings.autoAccept) { o.status = "open"; o.accepted = Date.now(); o.eta = o.accepted + etaMin() * 60e3; }
+  S.orders.push(o); log("Online order received", "#" + o.no + " · " + aed(total(o)) + " · " + (o.cust.name || ""));
+  save(); beep(); render(); toast("🔔 New online order #" + o.no);
+  if (o.status === "open" && autoP()) kitchenTicket(o, 1);
+}
+async function importPendingWeb() {
+  if (isWaiter()) return;
+  try { const {data} = await sb.from("web_orders").select("*").eq("processed", false).order("created_at", {ascending: true}).limit(50); for (const row of data || []) await importWeb(row); } catch (e) {}
+}
+async function cloudStart() {
+  H = loadH();
+  const firstTime = !Object.keys(H).length;
+  S.log.forEach(l => { if (!l.id) l.id = uid(); });
+  if (firstTime) {
+    const {data, error} = await sb.from("pos_docs").select("data").eq("kind", "config").eq("id", "main").maybeSingle();
+    if (error) throw error;
+    if (data && data.data && data.data.setup) {
+      const u = S.user; S = fresh(); S.user = u; S.setup = true;
+      await pullAll(null);
+    } else if (S.setup) {
+      const maxNo = S.orders.reduce((m, o) => Math.max(m, o.no || 0), S.seq || 1000);
+      try { await sb.rpc("ensure_min_order_no", {n: maxNo}); } catch (e) {}
+    }
+  } else {
+    await pullAll(localStorage.getItem(KEY + "_pulled"));
+  }
+  cloud.on = true; initialDone = true;
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+  saveH();
+  sb.channel("pos-live")
+    .on("postgres_changes", {event: "*", schema: "public", table: "pos_docs"}, p => {
+      const row = p.eventType === "DELETE" ? p.old : p.new; if (!row || !row.kind) return;
+      if (applyRemote(row.kind, row.id, p.eventType === "DELETE" ? null : row.data, true)) afterRemote();
+    })
+    .on("postgres_changes", {event: "INSERT", schema: "public", table: "web_orders"}, p => importWeb(p.new))
+    .subscribe(st => { cloud.live = st === "SUBSCRIBED"; if (cloud.live) pullSince(); drawDot(); });
+  setInterval(pullSince, 30000);
+  setInterval(() => pushSync(), 20000);
+  window.addEventListener("online", () => { pushSync(); pullSince(); drawDot(); });
+  window.addEventListener("offline", drawDot);
+  refillPool(); importPendingWeb(); pushSync(true);
+}
+function showCloudLogin(msg) {
+  $("#app").classList.add("hid"); $("#login").classList.remove("hid");
+  $("#login .box").innerHTML = `<div class="lhead" style="grid-column:1/-1"><img src="${LOGO}" alt="Al Muhajer logo"><h2>Connect this device</h2><p class="muted">Do this once on each device (terminal, waiter phone, owner phone).</p></div>
+  <div style="grid-column:1/-1;text-align:left">
+    <label>Restaurant cloud login (email)</label><input id="clEmail" type="email" autocomplete="username" placeholder="pos${STAFF_DOMAIN}">
+    <label>Cloud password</label><input id="clPass" type="password" autocomplete="current-password">
+    <div class="err" id="clErr">${esc(msg || "")}</div>
+    <button class="btn p big1" id="clOk" style="margin-top:12px">☁ Connect</button>
+    <button class="btn o full" id="clLocal" style="margin-top:8px">Use without cloud (this device only)</button>
+  </div>`;
+  $("#clLocal").onclick = () => { localStorage.setItem(KEY + "_local", "1"); location.reload(); };
+  $("#clOk").onclick = async () => {
+    const email = $("#clEmail").value.trim().toLowerCase(), password = $("#clPass").value;
+    if (!email || !password) return $("#clErr").textContent = "Type the email and password.";
+    $("#clOk").disabled = true; $("#clOk").textContent = "Connecting…";
+    const {error} = await sb.auth.signInWithPassword({email, password});
+    if (error) { $("#clOk").disabled = false; $("#clOk").textContent = "☁ Connect"; return $("#clErr").textContent = /invalid/i.test(error.message) ? "Wrong email or password." : "Could not connect: " + error.message; }
+    location.reload();
+  };
+}
+function openApp() {
+  $("#loginLogo").src = LOGO; $("#hdrLogo").src = LOGO; drawDot();
+  if (!S.setup) showSetup();
+  else if (S.user) { $("#login").classList.add("hid"); $("#app").classList.remove("hid"); go(S.user.role === "owner" ? "dashboard" : "tables"); } else showLogin();
+}
 /* ---------- start ---------- */
-S = load();
-$("#loginLogo").src = LOGO; $("#hdrLogo").src = LOGO;
-if (!S.setup) showSetup();
-else if (S.user) { $("#login").classList.add("hid"); $("#app").classList.remove("hid"); go(S.user.role === "owner" ? "dashboard" : "tables"); } else showLogin();
+(async () => {
+  S = load();
+  S.log.forEach(l => { if (!l.id) l.id = uid(); });
+  $("#loginLogo").src = LOGO; $("#hdrLogo").src = LOGO;
+  const localOnly = localStorage.getItem(KEY + "_local") === "1";
+  if (!localOnly) {
+    if (!window.supabase) { cloud.err = "no internet"; openApp(); setTimeout(() => toast("No internet: working on this device. Reload when the internet is back."), 500); return; }
+    sb = window.supabase.createClient(SB_URL, SB_KEY, {auth: {persistSession: true, autoRefreshToken: true}});
+    const {data} = await sb.auth.getSession();
+    if (!data || !data.session) return showCloudLogin();
+    try { await cloudStart(); } catch (e) { cloud.err = (e && e.message) || "cloud error"; toast("Cloud problem: " + cloud.err + ". Working on this device."); }
+  }
+  openApp();
+})();
 </script>
 </body>
 </html>

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Al Muhajer Restaurant · Mandi & Grill · DIP 1 Dubai</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.100.0/dist/umd/supabase.min.js" defer></script>
 <meta name="description" content="Mandi, Madbhi, Madfoon, charcoal grills, kunafa and fresh juices. Order on WhatsApp. Shop 09, CEO Building, opposite Carrefour Market, DIP 1 Dubai.">
 <meta name="theme-color" content="#16110e">
 <style>
@@ -147,6 +148,8 @@ textarea.fld{resize:vertical;min-height:60px;font-family:inherit}
 .locbtn{width:100%;margin-top:8px;padding:14px;border-radius:12px;border:2px dashed var(--saffron);color:var(--saffron);font-weight:800;font-size:16px;background:rgba(245,181,68,.08)}
 .locbtn small{display:block;font-weight:600;color:var(--mute);font-size:12px}
 .locbtn.done{border-style:solid;border-color:var(--ok);color:var(--ok);background:rgba(37,211,102,.08)}
+.card.off{opacity:.55}.card.off .ctl::after{content:"Sold out";font-weight:800;color:var(--ember2)}.card.off .add,.card.off .step{display:none}
+.done{text-align:center;padding:10px 0 4px}.done .big{font-size:54px}.done h3{margin:6px 0;font-size:22px}.done p{color:var(--mute);margin:6px 0}
 .locok{font-size:13px;color:var(--mute);margin-top:6px;text-align:center}
 
 /* lightbox */
@@ -231,8 +234,8 @@ textarea.fld{resize:vertical;min-height:60px;font-family:inherit}
     <div class="sum tot"><span>Total</span><span id="sumTot">AED 0</span></div>
   </div>
   <div class="sh-f">
-    <button class="wa" id="send">💬 Send order on WhatsApp</button>
-    <div class="note">Your order opens in WhatsApp, ready to send to the restaurant.</div>
+    <button class="wa" id="send">✅ Send order</button>
+    <div class="note">Your order goes straight to the restaurant kitchen.</div>
   </div>
 </aside>
 <div class="lb" id="lb"><div><img id="lbImg" alt=""><p id="lbCap"></p></div></div>
@@ -281,7 +284,8 @@ const ITEMS = {}; MENU.forEach(c=>c.items.forEach(it=>ITEMS[it.id]=it));
 
 function renderCtl(card){
   const it = ITEMS[card.dataset.id], k = keyOf(it), q = cart[k]?.qty||0;
-  card.querySelector(".ctl").innerHTML = q ? `<div class="step"><button data-a="-" aria-label="Less">−</button><span>${q}</span><button data-a="+" aria-label="More">+</button></div>` : `<button class="add" data-a="+">Add +</button>`;
+  card.classList.toggle("off", !!it.off);
+  card.querySelector(".ctl").innerHTML = it.off ? "" : q ? `<div class="step"><button data-a="-" aria-label="Less">−</button><span>${q}</span><button data-a="+" aria-label="More">+</button></div>` : `<button class="add" data-a="+">Add +</button>`;
   card.querySelector(".price").innerHTML = `${priceOf(it)}<small>AED</small>`;
   const any = it.opts.some((_,i)=>cart[it.id+"|"+i]);
   card.classList.toggle("has", !!any);
@@ -289,6 +293,7 @@ function renderCtl(card){
 document.querySelectorAll(".card").forEach(renderCtl);
 
 function change(it, d){
+  if (it.off && d > 0) { toast(it.en + " is sold out today"); return; }
   const k = keyOf(it);
   if(!cart[k]) cart[k] = {it, opt:sel[it.id]||0, qty:0};
   cart[k].qty += d;
@@ -373,8 +378,41 @@ $("#send").onclick=()=>{
   if (phone) L.push(`Phone: ${phone}`);
   if (mode==="Delivery") { L.push(``, `*LOCATION*`, `Address: ${addr}`); L.push(loc ? `Google Maps pin: ${loc}` : `Google Maps pin: not shared - please call the customer for the exact location`); }
   const msg = L.join("\n");
-  window.open(`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(msg)}`, "_blank");
+  const viaWA = () => window.open(`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(msg)}`, "_blank");
+  if (!sb) { viaWA(); return; }
+  const payload = {mode, name, phone, addr, loc, note, total: total(), items: Object.values(cart).map(c => { const o = c.it.opts[c.opt]; return {mid: c.it.id, name: c.it.en, opt: o[0] || "Regular", price: o[1], qty: c.qty}; })};
+  const btn = $("#send"); btn.disabled = true; btn.textContent = "Sending your order…";
+  sb.from("web_orders").insert({data: payload}).then(({error}) => {
+    btn.disabled = false; btn.innerHTML = "✅ Send order";
+    if (error) { toast("Could not send online. Opening WhatsApp instead."); viaWA(); return; }
+    Object.keys(cart).forEach(k => delete cart[k]); updateCart(); document.querySelectorAll(".card").forEach(renderCtl);
+    $(".sh-b").innerHTML = `<div class="done"><div class="big">✅</div><h3>Order received!</h3><p>The restaurant has your order and will prepare it now.</p><p>Total: <b>AED ${payload.total}</b> · ${mode === "Delivery" ? "cash on delivery" : "pay at the restaurant"}</p><p>We will call ${esc(phone || "you")} if we need anything.</p><a class="lnk" style="justify-content:center;margin-top:12px" href="https://wa.me/${WA_NUMBER}" target="_blank" rel="noopener">💬 Chat with us on WhatsApp</a></div>`;
+    $(".sh-f").style.display = "none";
+  });
 };
+
+// cloud: orders go straight to the restaurant POS; prices and sold-out follow the POS menu
+let sb = null;
+window.addEventListener("load", () => {
+  if (!window.supabase) return;
+  try { sb = window.supabase.createClient("https://zhnjjgccifucbeitynta.supabase.co", "sb_publishable_hqQSG5pfDutOnQgzDF0PZA_IWgwbkYQ", {auth: {persistSession: false}}); } catch (e) { sb = null; return; }
+  sb.from("pos_docs").select("data").eq("kind", "menu").eq("id", "main").maybeSingle().then(({data}) => {
+    const pm = data && data.data && data.data.menu; if (!pm) return;
+    const byId = {}; pm.forEach(m => byId[m.id] = m);
+    Object.values(ITEMS).forEach(it => {
+      const m = byId[it.id]; if (!m) return;
+      it.off = m.active === false;
+      it.opts.forEach((o, i) => { if (m.opts[i] && +m.opts[i][1] > 0) o[1] = +m.opts[i][1]; });
+    });
+    Object.keys(cart).forEach(k => { if (cart[k].it.off) delete cart[k]; });
+    document.querySelectorAll(".card").forEach(card => {
+      const it = ITEMS[card.dataset.id];
+      card.querySelectorAll(".opt").forEach((b, i) => b.textContent = (it.opts[i][0]) + " · " + it.opts[i][1]);
+      renderCtl(card);
+    });
+    updateCart();
+  });
+});
 
 // search
 $("#q").addEventListener("input", e=>{
