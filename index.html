@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Al Muhajer Restaurant · Mandi & Grill · DIP 1 Dubai</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.100.0/dist/umd/supabase.min.js" defer></script>
 <meta name="description" content="Mandi, Madbhi, Madfoon, charcoal grills, kunafa and fresh juices. Order on WhatsApp. Shop 09, CEO Building, opposite Carrefour Market, DIP 1 Dubai.">
 <meta name="theme-color" content="#16110e">
 <style>
@@ -14,7 +15,9 @@
   --ar:"Noto Kufi Arabic","Geeza Pro","Segoe UI","Tahoma",sans-serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html{scroll-behavior:smooth;scroll-padding-top:120px;overflow-anchor:none}
+button,a,.chip,.card,.add,.step button{touch-action:manipulation}
+html{touch-action:manipulation}
+html{scroll-behavior:smooth;scroll-padding-top:120px}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;overflow-x:hidden}
 img{display:block;max-width:100%}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
@@ -52,7 +55,7 @@ a{color:inherit}
 .search{display:flex;align-items:center;gap:10px;margin:10px 16px 6px;padding:10px 14px;background:var(--bg2);border:1px solid var(--line);border-radius:14px;max-width:948px}
 @media(min-width:980px){.search{margin:10px auto 6px}}
 .search input{flex:1;background:none;border:0;outline:0;color:var(--ink);font-size:16px}
-.chips{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;padding:6px 16px 12px;scrollbar-width:none;max-width:980px;margin:0 auto}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:6px 16px 12px;scrollbar-width:none;max-width:980px;margin:0 auto}
 .chips::-webkit-scrollbar{display:none}
 .chip{flex:none;padding:9px 14px;border-radius:99px;background:var(--bg2);border:1px solid var(--line);font-size:14px;font-weight:600;white-space:nowrap;transition:.2s}
 .chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -145,6 +148,8 @@ textarea.fld{resize:vertical;min-height:60px;font-family:inherit}
 .locbtn{width:100%;margin-top:8px;padding:14px;border-radius:12px;border:2px dashed var(--saffron);color:var(--saffron);font-weight:800;font-size:16px;background:rgba(245,181,68,.08)}
 .locbtn small{display:block;font-weight:600;color:var(--mute);font-size:12px}
 .locbtn.done{border-style:solid;border-color:var(--ok);color:var(--ok);background:rgba(37,211,102,.08)}
+.card.off{opacity:.55}.card.off .ctl::after{content:"Sold out";font-weight:800;color:var(--ember2)}.card.off .add,.card.off .step{display:none}
+.done{text-align:center;padding:10px 0 4px}.done .big{font-size:54px}.done h3{margin:6px 0;font-size:22px}.done p{color:var(--mute);margin:6px 0}
 .locok{font-size:13px;color:var(--mute);margin-top:6px;text-align:center}
 
 /* lightbox */
@@ -220,7 +225,7 @@ textarea.fld{resize:vertical;min-height:60px;font-family:inherit}
     <div id="cartList"></div>
     <div class="seg" id="mode"><button data-m="Delivery" class="on">🛵 Delivery</button><button data-m="Pickup">🥡 Pickup</button><button data-m="Dine-in">🍽️ Dine-in</button></div>
     <label class="lbl">Your name</label><input class="fld" id="fName" placeholder="Name" autocomplete="name">
-    <label class="lbl">Phone</label><input class="fld" id="fPhone" placeholder="05X XXX XXXX" inputmode="tel" autocomplete="tel">
+    <label class="lbl">Phone</label><input class="fld" id="fPhone" placeholder="05XXXXXXXX (10 digits, start with 0)" inputmode="numeric" maxlength="10" pattern="0[0-9]{9}" autocomplete="tel">
     <div id="addrWrap"><label class="lbl">Delivery address</label><textarea class="fld" id="fAddr" placeholder="Building, flat no., area / landmark"></textarea>
       <button type="button" class="locbtn" id="locBtn">📍 Share my location <small>(helps the driver find you)</small></button>
       <div class="locok" id="locOk"></div></div>
@@ -229,8 +234,8 @@ textarea.fld{resize:vertical;min-height:60px;font-family:inherit}
     <div class="sum tot"><span>Total</span><span id="sumTot">AED 0</span></div>
   </div>
   <div class="sh-f">
-    <button class="wa" id="send">💬 Send order on WhatsApp</button>
-    <div class="note">Your order opens in WhatsApp, ready to send to the restaurant.</div>
+    <button class="wa" id="send">✅ Send order</button>
+    <div class="note">Your order goes straight to the restaurant kitchen.</div>
   </div>
 </aside>
 <div class="lb" id="lb"><div><img id="lbImg" alt=""><p id="lbCap"></p></div></div>
@@ -279,7 +284,8 @@ const ITEMS = {}; MENU.forEach(c=>c.items.forEach(it=>ITEMS[it.id]=it));
 
 function renderCtl(card){
   const it = ITEMS[card.dataset.id], k = keyOf(it), q = cart[k]?.qty||0;
-  card.querySelector(".ctl").innerHTML = q ? `<div class="step"><button data-a="-" aria-label="Less">−</button><span>${q}</span><button data-a="+" aria-label="More">+</button></div>` : `<button class="add" data-a="+">Add +</button>`;
+  card.classList.toggle("off", !!it.off);
+  card.querySelector(".ctl").innerHTML = it.off ? "" : q ? `<div class="step"><button data-a="-" aria-label="Less">−</button><span>${q}</span><button data-a="+" aria-label="More">+</button></div>` : `<button class="add" data-a="+">Add +</button>`;
   card.querySelector(".price").innerHTML = `${priceOf(it)}<small>AED</small>`;
   const any = it.opts.some((_,i)=>cart[it.id+"|"+i]);
   card.classList.toggle("has", !!any);
@@ -287,6 +293,7 @@ function renderCtl(card){
 document.querySelectorAll(".card").forEach(renderCtl);
 
 function change(it, d){
+  if (it.off && d > 0) { toast(it.en + " is sold out today"); return; }
   const k = keyOf(it);
   if(!cart[k]) cart[k] = {it, opt:sel[it.id]||0, qty:0};
   cart[k].qty += d;
@@ -339,6 +346,7 @@ $("#cartbar").onclick=openSheet; $("#veil").onclick=closeSheet; $("#close").oncl
 let mode="Delivery", pay="Cash";
 $("#mode").onclick=e=>{ const b=e.target.closest("button"); if(!b) return; mode=b.dataset.m; $("#mode").querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b)); $("#addrWrap").style.display = mode==="Delivery"?"":"none"; };
 
+$("#fPhone").addEventListener("input",e=>{ const v=e.target.value.replace(/\D/g,"").slice(0,10); if(v!==e.target.value) e.target.value=v; });
 try{ $("#fName").value=localStorage.getItem("am_name")||""; $("#fPhone").value=localStorage.getItem("am_phone")||""; $("#fAddr").value=localStorage.getItem("am_addr")||""; }catch(e){}
 
 let loc = "";
@@ -362,7 +370,7 @@ $("#send").onclick=()=>{
   const name=$("#fName").value.trim(), phone=$("#fPhone").value.trim(), addr=$("#fAddr").value.trim(), note=$("#fNote").value.trim();
   if(!name){ toast("Please enter your name"); $("#fName").focus(); return; }
   if(mode==="Delivery" && !addr){ toast("Please add a delivery address"); $("#fAddr").focus(); return; }
-  if(mode==="Delivery" && phone.replace(/\D/g,"").length<9){ toast("Please add your phone number"); $("#fPhone").focus(); return; }
+  if((mode==="Delivery" || phone) && !/^0\d{9}$/.test(phone)){ toast("Phone number must be 10 digits and start with 0 (e.g. 0501234567)"); $("#fPhone").focus(); return; }
   try{ localStorage.setItem("am_name",name); localStorage.setItem("am_phone",phone); localStorage.setItem("am_addr",addr); }catch(e){}
   const lines = Object.values(cart).map(c=>{ const o=c.it.opts[c.opt]; return `${c.qty} x ${c.it.en}${o[0]?" ("+o[0]+")":""} = ${o[1]*c.qty} AED`; });
   const L = [`*NEW ORDER - Al Muhajer*`, ``, `*ORDER DETAILS*`, ...lines, `*Total: AED ${total()}*`, `Type: ${mode}`, `Payment: Cash${mode==="Delivery"?" on delivery":""}`];
@@ -371,8 +379,41 @@ $("#send").onclick=()=>{
   if (phone) L.push(`Phone: ${phone}`);
   if (mode==="Delivery") { L.push(``, `*LOCATION*`, `Address: ${addr}`); L.push(loc ? `Google Maps pin: ${loc}` : `Google Maps pin: not shared - please call the customer for the exact location`); }
   const msg = L.join("\n");
-  window.open(`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(msg)}`, "_blank");
+  const viaWA = () => window.open(`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(msg)}`, "_blank");
+  if (!sb) { viaWA(); return; }
+  const payload = {mode, name, phone, addr, loc, note, total: total(), items: Object.values(cart).map(c => { const o = c.it.opts[c.opt]; return {mid: c.it.id, name: c.it.en, opt: o[0] || "Regular", price: o[1], qty: c.qty}; })};
+  const btn = $("#send"); btn.disabled = true; btn.textContent = "Sending your order…";
+  sb.from("web_orders").insert({data: payload}).then(({error}) => {
+    btn.disabled = false; btn.innerHTML = "✅ Send order";
+    if (error) { toast("Could not send online. Opening WhatsApp instead."); viaWA(); return; }
+    Object.keys(cart).forEach(k => delete cart[k]); updateCart(); document.querySelectorAll(".card").forEach(renderCtl);
+    $(".sh-b").innerHTML = `<div class="done"><div class="big">✅</div><h3>Order received!</h3><p>The restaurant has your order and will prepare it now.</p><p>Total: <b>AED ${payload.total}</b> · ${mode === "Delivery" ? "cash on delivery" : "pay at the restaurant"}</p><p>We will call ${esc(phone || "you")} if we need anything.</p><a class="lnk" style="justify-content:center;margin-top:12px" href="https://wa.me/${WA_NUMBER}" target="_blank" rel="noopener">💬 Chat with us on WhatsApp</a></div>`;
+    $(".sh-f").style.display = "none";
+  });
 };
+
+// cloud: orders go straight to the restaurant POS; prices and sold-out follow the POS menu
+let sb = null;
+window.addEventListener("load", () => {
+  if (!window.supabase) return;
+  try { sb = window.supabase.createClient("https://zhnjjgccifucbeitynta.supabase.co", "sb_publishable_hqQSG5pfDutOnQgzDF0PZA_IWgwbkYQ", {auth: {persistSession: false}}); } catch (e) { sb = null; return; }
+  sb.from("pos_docs").select("data").eq("kind", "menu").eq("id", "main").maybeSingle().then(({data}) => {
+    const pm = data && data.data && data.data.menu; if (!pm) return;
+    const byId = {}; pm.forEach(m => byId[m.id] = m);
+    Object.values(ITEMS).forEach(it => {
+      const m = byId[it.id]; if (!m) return;
+      it.off = m.active === false;
+      it.opts.forEach((o, i) => { if (m.opts[i] && +m.opts[i][1] > 0) o[1] = +m.opts[i][1]; });
+    });
+    Object.keys(cart).forEach(k => { if (cart[k].it.off) delete cart[k]; });
+    document.querySelectorAll(".card").forEach(card => {
+      const it = ITEMS[card.dataset.id];
+      card.querySelectorAll(".opt").forEach((b, i) => b.textContent = (it.opts[i][0]) + " · " + it.opts[i][1]);
+      renderCtl(card);
+    });
+    updateCart();
+  });
+});
 
 // search
 $("#q").addEventListener("input", e=>{
@@ -384,41 +425,27 @@ $("#q").addEventListener("input", e=>{
   $("#empty").style.display = shown?"none":"block";
 });
 
-// chips scroll + scrollspy (fixed: no page bounce on iPhone)
-const chipBar = $("#chips"), topBar = $("#menu");
-let activeCat = null, spyLockUntil = 0, spyTick = false;
-function centerChip(c){
-  const br = chipBar.getBoundingClientRect(), cr = c.getBoundingClientRect();
-  const left = chipBar.scrollLeft + (cr.left - br.left) - (chipBar.clientWidth - cr.width)/2;
-  chipBar.scrollTo({left: Math.max(0,left), behavior:"smooth"}); // scrolls ONLY the chip bar sideways
-}
-function setActiveCat(id){
-  if(id === activeCat) return;
-  activeCat = id;
-  chipBar.querySelectorAll(".chip").forEach(c=>{ const on=c.dataset.c===id; c.classList.toggle("on",on); if(on) centerChip(c); });
-}
-function runSpy(){
-  spyTick = false;
-  if(Date.now() < spyLockUntil) return;
-  const line = topBar.getBoundingClientRect().bottom + 12;
-  let cur = null;
-  document.querySelectorAll(".sec").forEach(sec=>{
-    if(sec.style.display==="none") return;
-    if(!cur) cur = sec.dataset.c;
-    if(sec.getBoundingClientRect().top <= line) cur = sec.dataset.c;
+// chips scroll + scrollspy
+let jumping = 0;
+function markChip(id) {
+  const box = $("#chips");
+  document.querySelectorAll(".chip").forEach(c => {
+    const on = c.dataset.c === id; c.classList.toggle("on", on);
+    if (on) box.scrollTo({left: c.offsetLeft - (box.clientWidth - c.offsetWidth) / 2, behavior: "smooth"});
   });
-  if(cur) setActiveCat(cur);
 }
-window.addEventListener("scroll", ()=>{ if(!spyTick){ spyTick = true; requestAnimationFrame(runSpy); } }, {passive:true});
-chipBar.onclick = e=>{
-  const b = e.target.closest(".chip"); if(!b) return;
-  const sec = document.getElementById("s-"+b.dataset.c); if(!sec) return;
-  setActiveCat(b.dataset.c);
-  spyLockUntil = Date.now() + 1000;
-  const y = sec.getBoundingClientRect().top + window.scrollY - topBar.offsetHeight - 8;
-  window.scrollTo({top: y, behavior:"smooth"});
+$("#chips").onclick = e => {
+  const b = e.target.closest(".chip"); if (!b) return;
+  const sec = document.getElementById("s-" + b.dataset.c);
+  const bar = $(".topbar").getBoundingClientRect().height;
+  const y = sec.getBoundingClientRect().top + window.scrollY - bar - 8;
+  markChip(b.dataset.c);
+  sec.querySelectorAll(".card").forEach(c => c.classList.add("in"));
+  clearTimeout(jumping); jumping = setTimeout(() => jumping = 0, 1200);
+  window.scrollTo({top: y, behavior: "smooth"});
 };
-runSpy();
+const spy = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting && !jumping) markChip(en.target.dataset.c); }), {rootMargin: "-45% 0px -50% 0px"});
+document.querySelectorAll(".sec").forEach(s=>spy.observe(s));
 const rev = new IntersectionObserver(es=>es.forEach(en=>{ if(en.isIntersecting){ en.target.classList.add("in"); rev.unobserve(en.target);} }),{rootMargin:"0px 0px -40px 0px"});
 document.querySelectorAll(".card").forEach(c=>rev.observe(c));
 
