@@ -228,7 +228,7 @@ details.more summary::-webkit-details-marker{display:none}
   <div class="box">
     <div class="lhead"><img id="loginLogo" alt="Al Muhajer logo"><h2>Al Muhajer POS</h2><p class="muted">Choose who you are, then enter your PIN</p></div>
     <div class="lform">
-      <div class="seg" id="roleSeg"><button data-role="cashier" class="on">Cashier</button><button data-role="owner">Owner</button></div>
+      <div class="seg" id="roleSeg"><button data-role="waiter">Waiter</button><button data-role="cashier" class="on">Cashier</button><button data-role="owner">Owner</button></div>
       <input id="loginName" placeholder="Your name" style="margin-top:8px" autocomplete="off">
       
     </div>
@@ -291,6 +291,7 @@ const total = o => Math.max(0, r2(sub(o) - (o.disc || 0)));
 const nItems = o => live(o).reduce((s, i) => s + i.qty, 0);
 const normPhone = p => { let d = String(p || "").replace(/\D/g, ""); if (d.startsWith("00")) d = d.slice(2); if (d.startsWith("0")) d = "971" + d.slice(1); if (d.length === 9 && d.startsWith("5")) d = "971" + d; return d; };
 const isOwner = () => S.user && S.user.role === "owner";
+const isWaiter = () => S.user && S.user.role === "waiter";
 const stLabel = o => o.type === "delivery" && o.status === "ready" ? "Ready to send" : o.type === "table" && o.status === "ready" ? "Served" : STATUS[o.status];
 const etaMin = () => S.settings.eta || 45;
 const isLate = o => o.eta && ["open", "ready", "out"].includes(o.status) && Date.now() > o.eta;
@@ -465,6 +466,7 @@ function counts() {
 }
 function renderTabs() {
   const c = counts();
+  if (isWaiter()) { $("#tabs").innerHTML = `<button class="tab ${view === "tables" ? "on" : ""}" data-a="go" data-v="tables">🍽️ Tables <span class="cnt">${c.table}</span></button>`; $("#banner").innerHTML = ""; return; }
   const t = [["tables", "🍽️ Tables", c.table], ["delivery", "🛵 Delivery", c.delivery, c.newWeb], ["takeaway", "🥡 Takeaway", c.takeaway]];
   $("#tabs").innerHTML = t.map(([k, l, n, alert]) => `<button class="tab ${view === k ? "on" : ""}" data-a="go" data-v="${k}">${l} <span class="cnt ${alert ? "alert" : ""}">${alert ? "🔔 " + alert : n}</span></button>`).join("") + `<button class="tab new" data-a="newOrder">➕ New order</button>`;
   $("#banner").innerHTML = c.newWeb && view !== "delivery" ? `<div class="banner">🔔 ${c.newWeb} new online order${c.newWeb > 1 ? "s" : ""} waiting to be accepted <button class="btn sm" data-a="go" data-v="delivery">Open</button></div>` : "";
@@ -477,7 +479,7 @@ function render() {
   $("#main").innerHTML = `<div class="wrap" style="${view === "order" ? "height:100%;max-width:none" : ""}">${V()}</div>`;
   tick();
 }
-function go(v) { view = v; if (v !== "order") cart = null; render(); $("#main").scrollTop = 0; }
+function go(v) { if (isWaiter() && !["tables", "order"].includes(v)) v = "tables"; view = v; if (v !== "order") cart = null; render(); $("#main").scrollTop = 0; }
 
 const VIEWS = {};
 
@@ -488,7 +490,7 @@ VIEWS.tables = () => {
   for (let i = 1; i <= n; i++) {
     const o = tableOrder(i);
     if (!o) { h += `<button class="tbl" data-a="startTable" data-t="${i}"><span class="n">${i}</span><span class="free">Free</span></button>`; continue; }
-    h += `<button class="tbl busy" data-a="openOrder" data-id="${o.id}" data-since="${o.created}" data-tbl="1"><span class="n">${i}</span><span class="timer ready-dot" data-since="${o.created}">0:00</span><span class="muted small">${nItems(o)} items</span><span class="amt">${aed(total(o))}</span></button>`;
+    h += `<button class="tbl busy" data-a="openOrder" data-id="${o.id}" data-since="${o.created}" data-tbl="1"><span class="n">${i}</span><span class="timer ready-dot" data-since="${o.created}">0:00</span>${o.billAsked ? `<span class="chip c-new" style="align-self:flex-start">🧾 Bill asked</span>` : ""}<span class="muted small">${nItems(o)} items</span><span class="amt">${aed(total(o))}</span></button>`;
   }
   return h + `</div>`;
 };
@@ -506,7 +508,7 @@ function nextAct(o) {
     if (o.status === "open") return ["markReady", "📦 Food ready", "amber"];
     if (o.status === "ready") return ["pay", "💵 Take money", ""];
   }
-  if (o.type === "table" && ["open", "ready"].includes(o.status)) return ["pay", "💵 Bill & pay", ""];
+  if (o.type === "table" && ["open", "ready"].includes(o.status)) return isWaiter() ? (o.billAsked ? null : ["askBill", "🧾 Customer wants the bill", "blue"]) : ["pay", "💵 Bill & pay", ""];
   return null;
 }
 function timeTag(o) {
@@ -585,7 +587,7 @@ VIEWS.order = () => {
   let head;
   if (addO) head = `<div class="row"><b style="font-size:17px">✏️ Modify #${addO.no}</b><span class="sp"></span><span class="muted">${addO.type === "table" ? "Table " + addO.table : TYPE[addO.type]}</span></div><div class="small muted">Use − and + to change, or tap dishes to add. Only the changes print in the kitchen.</div>`;
   else {
-    head = `<div class="seg" style="margin-bottom:8px">${["table", "delivery", "takeaway"].map(t => `<button class="${cart.type === t ? "on" : ""}" data-a="cartType" data-type="${t}">${TYPE[t]}</button>`).join("")}</div>`;
+    head = isWaiter() ? "" : `<div class="seg" style="margin-bottom:8px">${["table", "delivery", "takeaway"].map(t => `<button class="${cart.type === t ? "on" : ""}" data-a="cartType" data-type="${t}">${TYPE[t]}</button>`).join("")}</div>`;
     if (cart.type === "table") {
       let opts = ""; for (let i = 1; i <= S.settings.tables; i++) { const busy = tableOrder(i); opts += `<option value="${i}" ${cart.table == i ? "selected" : ""} ${busy ? "disabled" : ""}>Table ${i}${busy ? " (busy)" : ""}</option>`; }
       head += `<select id="cTable" data-ch="cTable"><option value="">Choose table…</option>${opts}</select>`;
@@ -722,7 +724,7 @@ function orderModal(id) {
   if (n) h += `<button class="btn ${n[2] === "amber" ? "" : n[2] === "blue" ? "b" : "g"} big1" style="margin-top:14px;${n[2] === "amber" ? "background:var(--warn);color:#fff" : ""}" data-a="${n[0]}" data-id="${o.id}">${n[1]}</button>`;
   const M = [];
   const b = (a, l, c) => M.push(`<button class="btn ${c || ""}" data-a="${a}" data-id="${o.id}">${l}</button>`);
-  if (["new", "open", "ready", "out"].includes(o.status)) h += `<div class="acts"><button class="btn b" style="min-height:52px;font-size:17px" data-a="addMore" data-id="${o.id}">✏️ Modify order</button>${o.type === "table" && o.status !== "new" ? `<button class="btn" style="min-height:52px;font-size:17px" data-a="printBill" data-id="${o.id}">🧾 Print bill</button>` : ""}</div>`;
+  if (["new", "open", "ready", "out"].includes(o.status)) h += `<div class="acts"><button class="btn b" style="min-height:52px;font-size:17px" data-a="addMore" data-id="${o.id}">✏️ Modify order</button>${o.type === "table" && o.status !== "new" && !isWaiter() ? `<button class="btn" style="min-height:52px;font-size:17px" data-a="printBill" data-id="${o.id}">🧾 Print bill</button>` : ""}</div>`;
   if ((o.mods || []).length) h += `<div class="small muted" style="margin-top:8px">✏️ Changed ${o.mods.length}× · last by ${esc(o.mods[o.mods.length - 1].by)} at ${tm(o.mods[o.mods.length - 1].at)}</div>`;
   if (o.status === "new") b("cancelOrder", "✕ Reject", "o");
   if (o.type === "delivery" && o.driver && ["open", "ready", "out"].includes(o.status)) b("resendDriver", "💬 WhatsApp driver", "w");
@@ -737,6 +739,8 @@ function orderModal(id) {
   if (["open", "ready", "out"].includes(o.status)) b("reprintKitchen", "🖨️ Reprint kitchen");
   if (o.status === "done") b("reprintReceipt", "🖨️ Reprint receipt");
   if (["open", "ready", "out"].includes(o.status)) b("cancelOrder", "✕ Cancel order", "o");
+  if (isWaiter()) { M.length = 0; if (o.type === "table" && ["open", "ready"].includes(o.status)) b("moveTable", "↔ Move table"); }
+  if (o.billAsked && o.status !== "done") h += `<div class="small" style="margin-top:8px;color:var(--warn);font-weight:700">🧾 Bill asked at ${tm(o.billAsked)}</div>`;
   if (M.length) h += `<details class="more"><summary>⋯ More options</summary><div class="acts" style="margin-top:4px">${M.join("")}</div>${o.type === "delivery" ? `<div class="tl">${[["Received", o.created], ["Ready", o.readyAt], ["Left", o.outAt], ["Delivered", o.status === "done" ? o.closed : null], ["Promised", o.eta]].filter(x => x[1]).map(([k, v]) => `<span>${k} <b>${tm(v)}</b></span>`).join("")}</div>` : ""}</details>`;
   modal(h, true); tick();
 }
@@ -822,9 +826,9 @@ function settleModal(dr) {
 /* ---------- owner menu ---------- */
 const OWNER_PAGES = [["dashboard", "📊 Live dashboard", 1], ["reports", "📈 Reports", 1], ["closeday", "🔒 Close day", 0], ["purchases", "🛒 Purchases", 0], ["menuedit", "📋 Menu & prices", 0], ["drivers", "🛵 Drivers", 0], ["log", "🗂️ Activity log", 1], ["settings", "⚙️ Settings & backup", 1]];
 function menuOpen() {
-  modal(`<div class="mh"><h3>${esc(S.user.name)} · ${S.user.role === "owner" ? "Owner" : "Cashier"}</h3><button class="x" data-a="close">✕</button></div>
-  <div class="grid g2" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">${OWNER_PAGES.filter(p => !p[2] || isOwner()).map(([k, l]) => `<button class="btn o full" style="justify-content:flex-start;min-height:56px" data-a="ownerGo" data-v="${k}">${l}</button>`).join("")}</div>
-  ${isOwner() ? "" : `<p class="small muted">Reports, the activity log and settings are for the owner.</p>`}
+  modal(`<div class="mh"><h3>${esc(S.user.name)} · ${({owner: "Owner", cashier: "Cashier", waiter: "Waiter"})[S.user.role]}</h3><button class="x" data-a="close">✕</button></div>
+  <div class="grid g2" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">${OWNER_PAGES.filter(p => !isWaiter() && (!p[2] || isOwner())).map(([k, l]) => `<button class="btn o full" style="justify-content:flex-start;min-height:56px" data-a="ownerGo" data-v="${k}">${l}</button>`).join("")}</div>
+  ${isOwner() || isWaiter() ? "" : `<p class="small muted">Reports, the activity log and settings are for the owner.</p>`}
   <div class="acts"><button class="btn" data-a="logout">🔓 Log out</button></div>`);
 }
 
@@ -842,18 +846,18 @@ VIEWS.dashboard = () => {
   const purch = S.purchases.filter(p => p.date >= t0).reduce((s, p) => s + p.amount, 0);
   const hours = Array.from({length: 14}, (_, i) => i + 10).map(h => ({h, v: done.filter(o => new Date(o.closed).getHours() === h).reduce((s, o) => s + total(o), 0)}));
   const mx = Math.max(1, ...hours.map(x => x.v));
-  const stat = (k, v, s) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ""}</div>`;
+  const stat = (k, v, s, key) => `<button class="stat" style="text-align:left;cursor:pointer" data-a="statOpen" data-k="${key}"><div class="k">${k} <span style="float:right">›</span></div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ""}</button>`;
   return `<div class="row" style="margin-bottom:12px"><h2 style="margin:0">Live dashboard</h2><span class="sp"></span><span class="chip c-ready">● Live</span><span class="muted small">${dd(now)}</span></div>
   <div class="grid g4">
-    ${stat("Sales today", aed(sales), done.length + " orders · avg " + aed(done.length ? sales / done.length : 0))}
-    ${stat("Open now", aed(act.reduce((s, o) => s + total(o), 0)), act.length + " orders in progress")}
-    ${stat("Cash with drivers", aed(withDrivers), "to collect today")}
-    ${stat("Purchases today", aed(purch), "sales − purchases " + aed(sales - purch))}
-    ${stat("Online orders waiting", counts().newWeb, "need accepting")}
-    ${stat("On the road", S.orders.filter(o => o.status === "out").length, "deliveries")}
-    ${stat("Cancelled today", canc.length, aed(canc.reduce((s, o) => s + total(o), 0)))}
-    ${stat("Tables busy", tables.length + " / " + S.settings.tables, "")}
-    ${stat("Late deliveries", S.orders.filter(isLate).length, "past the promised time")}
+    ${stat("Sales today", aed(sales), done.length + " orders · avg " + aed(done.length ? sales / done.length : 0), "sales")}
+    ${stat("Open now", aed(act.reduce((s, o) => s + total(o), 0)), act.length + " orders in progress", "open")}
+    ${stat("Cash with drivers", aed(withDrivers), "to collect today", "cashdrv")}
+    ${stat("Purchases today", aed(purch), "sales − purchases " + aed(sales - purch), "purch")}
+    ${stat("Online orders waiting", counts().newWeb, "need accepting", "online")}
+    ${stat("On the road", S.orders.filter(o => o.status === "out").length, "deliveries", "road")}
+    ${stat("Cancelled today", canc.length, aed(canc.reduce((s, o) => s + total(o), 0)), "canc")}
+    ${stat("Tables busy", tables.length + " / " + S.settings.tables, "", "tables")}
+    ${stat("Late deliveries", S.orders.filter(isLate).length, "past the promised time", "late")}
   </div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));margin-top:12px">
     <div class="card"><h3>Active tables</h3>${tables.length ? `<table class="t">${tables.map(o => `<tr><td><b>Table ${o.table}</b> · #${o.no}</td><td><span class="timer" data-since="${o.created}">0:00</span></td><td class="r">${aed(total(o))}</td></tr>`).join("")}</table>` : `<p class="muted">No busy tables</p>`}</div>
@@ -872,6 +876,29 @@ function itemStats(orders) {
     m[k].q += i.qty; m[k].v += i.qty * i.price;
   }));
   return Object.values(m).sort((a, b) => b.v - a.v);
+}
+
+function statOpen(k) {
+  const now = Date.now(), t0 = sod(now);
+  const A = {
+    sales: ["Sales today", S.orders.filter(o => o.status === "done" && o.closed >= t0).sort((a, b) => b.closed - a.closed)],
+    open: ["Orders in progress", S.orders.filter(o => ["open", "ready", "out"].includes(o.status))],
+    online: ["Online orders waiting", S.orders.filter(o => o.status === "new")],
+    road: ["On the road", S.orders.filter(o => o.status === "out")],
+    canc: ["Cancelled today", S.orders.filter(o => o.status === "cancelled" && o.cancel.at >= t0)],
+    tables: ["Busy tables", S.orders.filter(o => o.type === "table" && ["open", "ready"].includes(o.status)).sort((a, b) => a.table - b.table)],
+    late: ["Late deliveries", S.orders.filter(isLate)]
+  };
+  if (k === "purch") {
+    const L = S.purchases.filter(p => p.date >= t0);
+    return modal(`<div class="mh"><h3>Purchases today</h3><button class="x" data-a="close">✕</button></div>${L.length ? `<table class="t"><tr><th>Category</th><th>Supplier</th><th>Bill</th><th class="r">Amount</th></tr>${L.map(p => `<tr><td>${esc(p.cat)}</td><td>${esc(p.supplier)}</td><td>${esc(p.bill)}</td><td class="r">${money(p.amount)}</td></tr>`).join("")}<tr><td colspan="3"><b>Total</b></td><td class="r"><b>${aed(L.reduce((s, p) => s + p.amount, 0))}</b></td></tr></table>` : `<p class="muted">No purchases today.</p>`}<div class="acts"><button class="btn o" data-a="ownerGo" data-v="purchases">Open purchases</button></div>`, true);
+  }
+  if (k === "cashdrv") {
+    const P = S.drivers.map(dr => ({dr, list: S.orders.filter(o => o.type === "delivery" && o.status === "done" && o.driver === dr.id && !o.settled)})).filter(x => x.list.length);
+    return modal(`<div class="mh"><h3>Cash with drivers</h3><button class="x" data-a="close">✕</button></div>${P.length ? P.map(({dr, list}) => `<div class="card" style="margin-bottom:8px"><div class="row"><b>🛵 ${esc(dr.name)}</b><span class="sp"></span><b>${aed(list.reduce((s, o) => s + total(o), 0))}</b><button class="btn g sm" data-a="settle" data-d="${dr.id}">💵 Take money</button></div>${list.map(o => `<div class="small muted" data-a="openOrder" data-id="${o.id}" style="cursor:pointer;padding:3px 0">#${o.no} · ${esc((o.cust || {}).name || "")} · ${tm(o.closed)} · ${money(total(o))}</div>`).join("")}</div>`).join("") : `<p class="muted">No cash is with drivers.</p>`}`, true);
+  }
+  const [title, L] = A[k] || ["", []];
+  modal(`<div class="mh"><h3>${esc(title)} (${L.length})</h3><button class="x" data-a="close">✕</button></div>${L.length ? `<div style="overflow-x:auto"><table class="t" style="min-width:520px"><tr><th>Order</th><th>Type</th><th>Customer / table</th><th>Time</th><th>${k === "canc" ? "Reason" : "Status"}</th><th class="r">Amount</th></tr>${L.map(o => `<tr data-a="openOrder" data-id="${o.id}" style="cursor:pointer"><td><b>#${o.no}</b></td><td>${TYPE[o.type]}</td><td>${o.table ? "Table " + o.table : esc((o.cust || {}).name || "")}</td><td>${tm(o.closed || (o.cancel || {}).at || o.created)}</td><td>${k === "canc" ? esc(o.cancel.reason) : `<span class="chip c-${o.status}">${stLabel(o)}</span>`}</td><td class="r"><b>${money(total(o))}</b></td></tr>`).join("")}<tr><td colspan="5"><b>Total</b></td><td class="r"><b>${aed(L.reduce((s, o) => s + total(o), 0))}</b></td></tr></table></div><p class="small muted">Tap an order to see it.</p>` : `<p class="muted">Nothing here right now.</p>`}`, true);
 }
 
 /* Reports */
@@ -1098,7 +1125,7 @@ VIEWS.settings = () => {
     <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="sAutoAcc" ${st.autoAccept ? "checked" : ""} style="width:auto"> Online orders go straight to kitchen (no Accept step)</label>
     <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="sSound" ${st.sound ? "checked" : ""} style="width:auto"> Sound alert for online orders</label>
     
-    <h3 style="margin-top:12px">PINs</h3><div class="row"><div style="flex:1"><label>Cashier PIN</label><input id="sPinC" inputmode="numeric" maxlength="6" value="${esc(st.pins.cashier)}"></div><div style="flex:1"><label>Owner PIN</label><input id="sPinO" inputmode="numeric" maxlength="6" value="${esc(st.pins.owner)}"></div></div>
+    <h3 style="margin-top:12px">PINs</h3><div class="row"><div style="flex:1"><label>Waiter PIN</label><input id="sPinW" inputmode="numeric" maxlength="6" value="${esc(st.pins.waiter || "")}" placeholder="optional"></div><div style="flex:1"><label>Cashier PIN</label><input id="sPinC" inputmode="numeric" maxlength="6" value="${esc(st.pins.cashier)}"></div><div style="flex:1"><label>Owner PIN</label><input id="sPinO" inputmode="numeric" maxlength="6" value="${esc(st.pins.owner)}"></div></div>
     <h3 style="margin-top:12px">Purchase categories</h3><input id="sPcats" value="${esc(S.pcats.join(", "))}">
     <div class="err" id="stErr"></div>
     <div class="acts"><button class="btn p" data-a="saveSettings">Save settings</button></div>
@@ -1120,7 +1147,7 @@ function csv(rows, name) {
 /* ---------- actions ---------- */
 const ACT = {
   go: d => go(d.v),
-  newOrder: () => modal(`<div class="mh"><h3>New order</h3><button class="x" data-a="close">✕</button></div><div class="grid g3" style="grid-template-columns:repeat(3,1fr)">${["table", "delivery", "takeaway"].map(t => `<button class="btn o" style="min-height:100px;font-size:18px;flex-direction:column" data-a="startType" data-type="${t}"><span style="font-size:34px">${TYPE[t].split(" ")[0]}</span>${TYPE[t].split(" ")[1]}</button>`).join("")}</div>`),
+  newOrder: () => isWaiter() ? go("tables") : modal(`<div class="mh"><h3>New order</h3><button class="x" data-a="close">✕</button></div><div class="grid g3" style="grid-template-columns:repeat(3,1fr)">${["table", "delivery", "takeaway"].map(t => `<button class="btn o" style="min-height:100px;font-size:18px;flex-direction:column" data-a="startType" data-type="${t}"><span style="font-size:34px">${TYPE[t].split(" ")[0]}</span>${TYPE[t].split(" ")[1]}</button>`).join("")}</div>`),
   startType: d => { closeModal(); startCart(d.type); },
   startTable: d => startCart("table", {table: +d.t}),
   cartType: d => { cart.type = d.type; render(); },
@@ -1181,6 +1208,7 @@ Tap the attach (paperclip) button in WhatsApp, then *Location*, then *Send your 
 
 Thank you!`, "Ask customer for location", "Customer");
   },
+  askBill: d => { const o = byId(d.id); o.billAsked = Date.now(); log("Bill asked", "Table " + o.table + " · #" + o.no); save(); closeModal(); render(); toast("🧾 Bill asked for table " + o.table); },
   backStep: d => { const o = byId(d.id); const to = o.status === "out" ? "ready" : "open"; ask("Move #" + o.no + " back to “" + (to === "ready" ? "Ready" : "Cooking") + "”?", "Yes, go back", () => { o.status = to; if (to === "ready") o.outAt = null; log("Moved back", "#" + o.no + " → " + to); save(); render(); orderModal(o.id); }); },
   assign: d => { const o = byId(d.id); assignModal(o, !!o.driver); },
   setStatus: d => {
@@ -1231,6 +1259,7 @@ Thank you!`, "Ask customer for location", "Customer");
   ownerGo: d => { closeModal(); go(d.v); },
   logout: () => { log("Logged out", ""); S.user = null; save(); closeModal(); showLogin(); },
   rep: d => { ui.rep = d.r; render(); },
+  statOpen: d => statOpen(d.k),
   setRange: d => { ui[d.k] = d.v; render(); },
   print: () => window.print(),
   closeDay: d => {
@@ -1264,8 +1293,10 @@ Thank you!`, "Ask customer for location", "Customer");
     const st = S.settings, pc = $("#sPinC").value.trim(), po = $("#sPinO").value.trim();
     if (!/^\d{4,6}$/.test(pc) || !/^\d{4,6}$/.test(po)) return $("#stErr").textContent = "PINs must be 4 to 6 digits.";
     if (pc === po) return $("#stErr").textContent = "Cashier and owner PINs must be different.";
+    const pw = $("#sPinW").value.trim();
+    if (pw && (!/^\d{4,6}$/.test(pw) || pw === pc || pw === po)) return $("#stErr").textContent = "Waiter PIN must be 4 to 6 digits and different from the others.";
     const tables = Math.max(1, Math.min(60, +$("#sTables").value || 12));
-    Object.assign(st, {name: $("#sName").value.trim() || st.name, trn: $("#sTrn").value.trim(), tables, vat: +$("#sVat").value || 0, float: +$("#sFloat").value || 0, eta: Math.max(10, +$("#sEta").value || 45), autoPrint: $("#sAuto").checked, autoAccept: $("#sAutoAcc").checked, sound: $("#sSound").checked, pins: {cashier: pc, owner: po}});
+    Object.assign(st, {name: $("#sName").value.trim() || st.name, trn: $("#sTrn").value.trim(), tables, vat: +$("#sVat").value || 0, float: +$("#sFloat").value || 0, eta: Math.max(10, +$("#sEta").value || 45), autoPrint: $("#sAuto").checked, autoAccept: $("#sAutoAcc").checked, sound: $("#sSound").checked, pins: {cashier: pc, owner: po, waiter: pw}});
     const pcs = $("#sPcats").value.split(",").map(s => s.trim()).filter(Boolean); if (pcs.length) S.pcats = [...new Set(pcs)];
     log("Settings changed", ""); save(); render(); toast("Settings saved");
   },
@@ -1356,6 +1387,7 @@ $("#pinpad").onclick = e => {
   else if (k === "✓") {
     const name = $("#loginName").value.trim();
     if (name.length < 2) { $("#loginErr").textContent = "Type your name first."; return; }
+    if (!S.settings.pins[role]) { $("#loginErr").textContent = "No " + role + " PIN yet. The owner sets it in Settings."; pin = ""; drawPin(); return; }
     if (pin !== S.settings.pins[role]) { $("#loginErr").textContent = "Wrong PIN."; pin = ""; drawPin(); return; }
     S.user = {name, role}; log("Logged in", name + " as " + role); save();
     $("#login").classList.add("hid"); $("#app").classList.remove("hid"); go(role === "owner" ? "dashboard" : "tables"); return;
@@ -1379,6 +1411,7 @@ function showSetup() {
     <label>Restaurant name (on receipts)</label><input id="suName" value="Al Muhajer Restaurant">
     <div class="row"><div style="flex:1"><label>Number of tables</label><input id="suTables" type="number" value="12"></div><div style="flex:1"><label>TRN (optional)</label><input id="suTrn"></div></div>
     <div class="row"><div style="flex:1"><label>Owner PIN (4–6 digits)</label><input id="suPinO" inputmode="numeric" maxlength="6"></div><div style="flex:1"><label>Cashier PIN (4–6 digits)</label><input id="suPinC" inputmode="numeric" maxlength="6"></div></div>
+    <label>Waiter PIN (optional)</label><input id="suPinW" inputmode="numeric" maxlength="6">
     <div class="err" id="suErr"></div>
     <button class="btn p big1" id="suOk" style="margin-top:12px">✅ Start</button>
   </div>`;
@@ -1386,7 +1419,9 @@ function showSetup() {
     const po = $("#suPinO").value.trim(), pc = $("#suPinC").value.trim();
     if (!/^\d{4,6}$/.test(po) || !/^\d{4,6}$/.test(pc)) return $("#suErr").textContent = "PINs must be 4 to 6 numbers.";
     if (po === pc) return $("#suErr").textContent = "Owner and cashier PINs must be different.";
-    Object.assign(S.settings, {name: $("#suName").value.trim() || "Al Muhajer Restaurant", tables: Math.max(1, Math.min(60, +$("#suTables").value || 12)), trn: $("#suTrn").value.trim(), pins: {owner: po, cashier: pc}});
+    const pw = $("#suPinW").value.trim();
+    if (pw && (!/^\d{4,6}$/.test(pw) || pw === po || pw === pc)) return $("#suErr").textContent = "Waiter PIN must be 4 to 6 numbers and different.";
+    Object.assign(S.settings, {name: $("#suName").value.trim() || "Al Muhajer Restaurant", tables: Math.max(1, Math.min(60, +$("#suTables").value || 12)), trn: $("#suTrn").value.trim(), pins: {owner: po, cashier: pc, waiter: pw}});
     S.setup = true; log("Setup done", S.settings.name); save(); location.reload();
   };
 }
