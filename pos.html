@@ -159,7 +159,7 @@ details.more summary::-webkit-details-marker{display:none}
 .qty button{width:34px;height:34px;border-radius:8px;font-size:20px;font-weight:800;background:#fff}
 .qty span{min-width:24px;text-align:center;font-weight:800}
 .seg{display:flex;background:var(--bg);border-radius:12px;padding:4px;gap:4px}
-.seg button{flex:1;padding:9px 6px;border-radius:9px;font-weight:700;color:var(--mute)}
+.seg button{flex:1;white-space:nowrap;padding:9px 10px;border-radius:9px;font-weight:700;color:var(--mute)}
 .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .tot{display:flex;justify-content:space-between;font-size:20px;font-weight:900}
 /* stats */
@@ -366,7 +366,7 @@ function webOrder(s) { return {id: uid(), type: "delivery", src: "web", cust: de
 /* ---------- UI state ---------- */
 let view = "tables";
 let cart = null;
-let ui = {cat: "all", q: "", rep: "today", repFrom: isoDay(Date.now()), repTo: isoDay(Date.now()), pmonth: isoDay(som(Date.now())).slice(0, 7), logq: "", menuq: ""};
+let ui = {dr: "today", drFrom: isoDay(Date.now()), drTo: isoDay(Date.now()), lg: "month", lgFrom: isoDay(som(Date.now())), lgTo: isoDay(Date.now()), cat: "all", q: "", rep: "today", repFrom: isoDay(Date.now()), repTo: isoDay(Date.now()), pmonth: isoDay(som(Date.now())).slice(0, 7), logq: "", menuq: ""};
 let pin = "", role = "cashier";
 
 /* ---------- toast, sound, print ---------- */
@@ -963,9 +963,25 @@ function newItemModal() {
 }
 
 /* Drivers */
-VIEWS.drivers = () => `<div class="row" style="margin-bottom:10px"><h2 style="margin:0">Drivers</h2><span class="sp"></span><button class="btn p" data-a="driverEdit">➕ Add driver</button></div>
-  <div class="grid g3">${S.drivers.map(d => `<div class="card"><div class="row"><b style="font-size:17px">🛵 ${esc(d.name)}</b><span class="sp"></span><span class="chip ${d.active ? "c-ready" : "c-done"}">${d.active ? "Active" : "Off"}</span></div><div class="muted">WhatsApp: ${esc(d.phone)}</div><div class="small muted">${S.orders.filter(o => o.driver === d.id && o.status === "done" && o.closed >= sod(Date.now())).length} deliveries today</div><div class="acts"><button class="btn sm o" data-a="driverEdit" data-d="${d.id}">Edit</button><button class="btn sm w" data-a="driverTest" data-d="${d.id}">💬 Send welcome message</button></div></div>`).join("") || `<div class="empty">No drivers yet</div>`}</div>
-  <div class="card" style="margin-top:14px"><h3>Recent cash collections</h3>${S.settlements.length ? `<table class="t"><tr><th>When</th><th>Driver</th><th>Orders</th><th class="r">Expected</th><th class="r">Received</th><th class="r">Diff</th><th>Note</th></tr>${S.settlements.slice(-15).reverse().map(s => `<tr><td>${dt(s.at)}</td><td>${esc((driverById(s.driver) || {}).name || "")}</td><td>${s.orders.length}</td><td class="r">${money(s.expected)}</td><td class="r">${money(s.received)}</td><td class="r" style="color:${s.diff ? "var(--bad)" : "inherit"}">${money(s.diff)}</td><td>${esc(s.note)}</td></tr>`).join("")}</table>` : `<p class="muted">None yet</p>`}</div>`;
+VIEWS.drivers = () => {
+  const [a, b] = rangeOf("dr"), inR = x => x >= a && x < b;
+  const dl = S.orders.filter(o => o.type === "delivery" && o.driver && o.status === "done" && inR(o.closed));
+  const failed = S.orders.filter(o => o.type === "delivery" && o.driver && o.failed && inR(o.cancel.at));
+  const setl = S.settlements.filter(s => inR(s.at)).sort((x, y) => y.at - x.at);
+  return `<div class="row" style="margin-bottom:10px"><h2 style="margin:0">Drivers</h2><span class="sp"></span><button class="btn p" data-a="driverEdit">➕ Add driver</button></div>
+  ${rangeBar("dr")}
+  <div class="grid g3">${S.drivers.map(d => {
+    const mine = dl.filter(o => o.driver === d.id), val = mine.reduce((s, o) => s + total(o), 0);
+    const got = setl.filter(s => s.driver === d.id).reduce((s, x) => s + x.received, 0);
+    const pend = S.orders.filter(o => o.type === "delivery" && o.status === "done" && o.driver === d.id && !o.settled).reduce((s, o) => s + total(o), 0);
+    const avg = mine.length ? Math.round(mine.reduce((s, o) => s + (o.closed - o.created), 0) / mine.length / 60e3) : 0;
+    return `<div class="card"><div class="row"><b style="font-size:17px">🛵 ${esc(d.name)}</b><span class="sp"></span><span class="chip ${d.active ? "c-ready" : "c-done"}">${d.active ? "Active" : "Off"}</span></div><div class="muted small">WhatsApp: ${esc(d.phone)}</div>
+      <table class="t" style="margin-top:8px"><tr><td>Deliveries</td><td class="r"><b>${mine.length}</b></td></tr><tr><td>Order value</td><td class="r"><b>${aed(val)}</b></td></tr><tr><td>Cash collected</td><td class="r"><b>${aed(got)}</b></td></tr><tr><td>Average time</td><td class="r">${avg ? avg + " min" : "-"}</td></tr>${failed.filter(o => o.driver === d.id).length ? `<tr><td>Failed</td><td class="r" style="color:var(--bad)">${failed.filter(o => o.driver === d.id).length}</td></tr>` : ""}${pend ? `<tr><td style="color:var(--bad)">Still with him now</td><td class="r" style="color:var(--bad)"><b>${aed(pend)}</b></td></tr>` : ""}</table>
+      <div class="acts"><button class="btn sm o" data-a="driverEdit" data-d="${d.id}">Edit</button><button class="btn sm w" data-a="driverTest" data-d="${d.id}">💬 Send welcome message</button></div></div>`;
+  }).join("") || `<div class="empty">No drivers yet</div>`}</div>
+  <div class="card" style="margin-top:14px"><div class="row"><h3 style="margin:0">Cash collections</h3><span class="sp"></span><b>${aed(setl.reduce((s, x) => s + x.received, 0))}</b></div>${setl.length ? `<table class="t" style="margin-top:8px"><tr><th>When</th><th>Driver</th><th>Orders</th><th class="r">Expected</th><th class="r">Received</th><th class="r">Diff</th><th>Note</th></tr>${setl.map(s => `<tr><td>${dt(s.at)}</td><td>${esc((driverById(s.driver) || {}).name || "")}</td><td>${s.orders.length}</td><td class="r">${money(s.expected)}</td><td class="r">${money(s.received)}</td><td class="r" style="color:${s.diff ? "var(--bad)" : "inherit"}">${money(s.diff)}</td><td>${esc(s.note)}</td></tr>`).join("")}</table>` : `<p class="muted">No cash collected in this period.</p>`}</div>
+  <div class="card" style="margin-top:14px"><h3>Deliveries in this period (${dl.length})</h3>${dl.length ? `<table class="t"><tr><th>Order</th><th>Delivered</th><th>Driver</th><th>Customer</th><th class="r">Amount</th></tr>${dl.sort((x, y) => y.closed - x.closed).slice(0, 300).map(o => `<tr data-a="openOrder" data-id="${o.id}" style="cursor:pointer"><td>#${o.no}</td><td>${dt(o.closed)}</td><td>${esc((driverById(o.driver) || {}).name || "")}</td><td>${esc(o.cust.name || "")} <span class="muted small">${esc(o.cust.addr || "")}</span></td><td class="r">${money(total(o))}</td></tr>`).join("")}</table>` : `<p class="muted">No deliveries in this period.</p>`}</div>`;
+};
 function driverModal(id) {
   const d = id ? driverById(id) : {name: "", phone: "", active: true};
   modal(`<div class="mh"><h3>${id ? "Edit driver" : "Add driver"}</h3><button class="x" data-a="close">✕</button></div>
@@ -984,14 +1000,29 @@ function driverModal(id) {
   };
 }
 
+/* Date filter bar (shared) */
+function rangeOf(k) {
+  const now = Date.now(), m = ui[k];
+  if (m === "today") return [sod(now), now + 1];
+  if (m === "yesterday") return [sod(now) - DAY, sod(now)];
+  if (m === "month") return [som(now), now + 1];
+  if (m === "lastmonth") return [som(som(now) - 1), som(now)];
+  return [fromIso(ui[k + "From"]), fromIso(ui[k + "To"]) + DAY];
+}
+function rangeBar(k) {
+  return `<div class="row" style="gap:6px;margin-bottom:12px"><span class="muted" style="font-weight:700">📅</span><div class="seg">${[["today", "Today"], ["yesterday", "Yesterday"], ["month", "This month"], ["lastmonth", "Last month"], ["custom", "Pick dates"]].map(([v, l]) => `<button class="${ui[k] === v ? "on" : ""}" data-a="setRange" data-k="${k}" data-v="${v}">${l}</button>`).join("")}</div>${ui[k] === "custom" ? `<input type="date" data-rk="${k}From" value="${ui[k + "From"]}" style="width:auto"><span class="muted">to</span><input type="date" data-rk="${k}To" value="${ui[k + "To"]}" style="width:auto">` : ""}</div>`;
+}
+
 /* Log */
 VIEWS.log = () => {
   if (!isOwner()) return `<div class="empty">Owner only</div>`;
   const q = ui.logq.trim().toLowerCase();
-  const list = S.log.filter(l => !q || (l.a + " " + l.d + " " + l.u).toLowerCase().includes(q)).slice(-400).reverse();
+  const [ra, rb] = rangeOf("lg");
+  const list = S.log.filter(l => l.t >= ra && l.t < rb && (!q || (l.a + " " + l.d + " " + l.u).toLowerCase().includes(q))).slice(-500).reverse();
   const oldest = S.log.length ? dd(S.log[0].t) : "—";
   return `<div class="row" style="margin-bottom:10px"><h2 style="margin:0">Activity log</h2><span class="sp"></span><input id="lq" data-in="lq" placeholder="🔍 Search (e.g. price, cancel, Rafiq)" value="${esc(ui.logq)}" style="width:280px"><button class="btn o sm" data-a="csvLog">⬇ CSV</button></div>
-  <p class="small muted" style="margin-top:0">Every action is recorded and kept for 1 year. ${S.log.length} entries since ${oldest}. Showing the latest 400.</p>
+  ${rangeBar("lg")}
+  <p class="small muted" style="margin-top:0">Every action is kept for 1 year (${S.log.length} entries since ${oldest}). ${list.length} shown for this period${list.length >= 500 ? " (latest 500)" : ""}.</p>
   <table class="t"><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr>${list.map(l => `<tr><td style="white-space:nowrap">${dt(l.t)}</td><td>${esc(l.u)}</td><td><b>${esc(l.a)}</b></td><td>${esc(l.d)}</td></tr>`).join("")}</table>`;
 };
 
@@ -1142,6 +1173,7 @@ Thank you!`, "Ask customer for location", "Customer");
   ownerGo: d => { closeModal(); go(d.v); },
   logout: () => { log("Logged out", ""); S.user = null; save(); closeModal(); showLogin(); },
   rep: d => { ui.rep = d.r; render(); },
+  setRange: d => { ui[d.k] = d.v; render(); },
   print: () => window.print(),
   closeDay: d => {
     const c = $("#zCount").value, note = $("#zNote").value.trim();
@@ -1185,7 +1217,7 @@ Thank you!`, "Ask customer for location", "Customer");
   csvOrders: () => { const [a, b] = period(); csv([["Order", "Created", "Closed", "Type", "Table", "Customer", "Phone", "Status", "Items", "Discount", "Total", "Payment", "Driver", "By"]].concat(S.orders.filter(o => o.created >= a && o.created < b).map(o => [o.no, dt(o.created), o.closed ? dt(o.closed) : "", o.type, o.table || "", (o.cust || {}).name || "", (o.cust || {}).phone || "", o.status, live(o).map(i => i.qty + "x " + i.name + (i.opt !== "Regular" ? " " + i.opt : "")).join("; "), o.disc || 0, total(o), o.pay || "", (driverById(o.driver) || {}).name || "", o.by])), "orders-" + isoDay(a) + ".csv"); },
   csvCancel: () => { const [a, b] = period(); csv([["Order", "Cancelled at", "Type", "Amount", "Reason", "Remark", "By"]].concat(S.orders.filter(o => o.status === "cancelled" && o.cancel.at >= a && o.cancel.at < b).map(o => [o.no, dt(o.cancel.at), o.type, total(o), o.cancel.reason, o.cancel.remark, o.cancel.by])), "cancelled-" + isoDay(a) + ".csv"); },
   csvPurch: () => csv([["Date", "Category", "Supplier", "Bill", "Amount", "Paid", "Note", "By"]].concat(S.purchases.slice().sort((x, y) => x.date - y.date).map(p => [dd(p.date), p.cat, p.supplier, p.bill, p.amount, p.pay, p.note, p.by])), "purchases.csv"),
-  csvLog: () => csv([["When", "Who", "Action", "Details"]].concat(S.log.map(l => [dt(l.t), l.u, l.a, l.d])), "activity-log.csv")
+  csvLog: () => { const [ra, rb] = rangeOf("lg"); csv([["When", "Who", "Action", "Details"]].concat(S.log.filter(l => l.t >= ra && l.t < rb).map(l => [dt(l.t), l.u, l.a, l.d])), "activity-log-" + isoDay(ra) + ".csv"); }
 };
 
 /* ---------- events ---------- */
@@ -1218,6 +1250,7 @@ document.addEventListener("change", e => {
   if (k === "rFrom") { ui.repFrom = e.target.value; render(); }
   if (k === "rTo") { ui.repTo = e.target.value; render(); }
   if (k === "pMonth") { ui.pmonth = e.target.value; render(); }
+  if (e.target.dataset.rk && e.target.value) { ui[e.target.dataset.rk] = e.target.value; render(); }
   if (e.target.dataset.price) {
     const m = menuById(e.target.dataset.price), oi = +e.target.dataset.oi, nv = r2(+e.target.value), old = m.opts[oi][1];
     if (!(nv > 0)) { e.target.value = old; return toast("Price must be more than 0"); }
