@@ -385,8 +385,25 @@ $("#q").addEventListener("input", e=>{
 });
 
 // chips scroll + scrollspy
-$("#chips").onclick=e=>{ const b=e.target.closest(".chip"); if(b) document.getElementById("s-"+b.dataset.c).scrollIntoView({behavior:"smooth"}); };
-const spy = new IntersectionObserver(es=>es.forEach(en=>{ if(en.isIntersecting){ const id=en.target.dataset.c; document.querySelectorAll(".chip").forEach(c=>{ const on=c.dataset.c===id; c.classList.toggle("on",on); if(on) c.scrollIntoView({inline:"center",block:"nearest",behavior:"smooth"}); }); } }),{rootMargin:"-45% 0px -50% 0px"});
+let jumping = 0;
+function markChip(id) {
+  const box = $("#chips");
+  document.querySelectorAll(".chip").forEach(c => {
+    const on = c.dataset.c === id; c.classList.toggle("on", on);
+    if (on) box.scrollTo({left: c.offsetLeft - (box.clientWidth - c.offsetWidth) / 2, behavior: "smooth"});
+  });
+}
+$("#chips").onclick = e => {
+  const b = e.target.closest(".chip"); if (!b) return;
+  const sec = document.getElementById("s-" + b.dataset.c);
+  const bar = $(".topbar").getBoundingClientRect().height;
+  const y = sec.getBoundingClientRect().top + window.scrollY - bar - 8;
+  markChip(b.dataset.c);
+  sec.querySelectorAll(".card").forEach(c => c.classList.add("in"));
+  clearTimeout(jumping); jumping = setTimeout(() => jumping = 0, 1200);
+  window.scrollTo({top: y, behavior: "smooth"});
+};
+const spy = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting && !jumping) markChip(en.target.dataset.c); }), {rootMargin: "-45% 0px -50% 0px"});
 document.querySelectorAll(".sec").forEach(s=>spy.observe(s));
 const rev = new IntersectionObserver(es=>es.forEach(en=>{ if(en.isIntersecting){ en.target.classList.add("in"); rev.unobserve(en.target);} }),{rootMargin:"0px 0px -40px 0px"});
 document.querySelectorAll(".card").forEach(c=>rev.observe(c));
