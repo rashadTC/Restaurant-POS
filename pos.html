@@ -488,7 +488,7 @@ function printHTML(body) {
   document.body.appendChild(f);
   const d = f.contentDocument;
   d.open();
-  d.write(`<html><head><style>@page{size:80mm auto;margin:0}html,body{margin:0;padding:0}body{font:bold 12.5px/1.35 "Courier New",monospace;width:64mm;margin:0 auto;padding:2mm 0 4mm;color:#000;word-wrap:break-word}td.r{white-space:nowrap;padding-left:6px}h1{font-size:18px;text-align:center;margin:0}.c{text-align:center}.b{font-weight:700}.xl{font-size:20px;font-weight:700}table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}.r{text-align:right}hr{border:0;border-top:1px dashed #000;margin:6px 0}.ar{direction:rtl}</style></head><body>${body}</body></html>`);
+  d.write(`<html><head><style>@page{size:80mm auto;margin:0}html,body{margin:0;padding:0}body{font:bold 12px/1.35 "Courier New",monospace;width:64mm;margin:0 auto;padding:2mm 0 4mm;color:#000;word-wrap:break-word}td.r{white-space:nowrap;padding-left:6px}h1{font-size:18px;text-align:center;margin:0}.c{text-align:center}.b{font-weight:700}.xl{font-size:20px;font-weight:700}table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}.r{text-align:right}hr{border:0;border-top:1px dashed #000;margin:6px 0}.ar{direction:rtl}.sm{font-size:11px;font-weight:400}tr.xl td{font-size:19px}.k{white-space:nowrap;padding-right:6px}</style></head><body>${body}</body></html>`);
   d.close();
   setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast("Printing is not available here"); } setTimeout(() => f.remove(), 3000); }, 250);
 }
@@ -501,8 +501,21 @@ function kitchenTicket(o, round) {
   log("Kitchen ticket printed", "#" + o.no + (round ? " round " + round : ""));
 }
 function receipt(o, bill, dlv) {
-  const st = S.settings, t = total(o), vat = r2(t * st.vat / (100 + st.vat));
-  printHTML(`<h1>${esc(st.name)}</h1><div class="c">Shop 09, CEO Building, DIP 1, Dubai</div><div class="c">Tel 058 181 5609</div>${st.trn ? `<div class="c">TRN ${esc(st.trn)}</div>` : ""}<hr><div class="c b">${bill ? "BILL" : "TAX INVOICE"}</div>${dlv ? `<div class="c xl">CASH ON DELIVERY</div><div class="c">Driver: ${esc((driverById(o.driver) || {}).name || "")}</div>` : ""}<div>No: ${o.no} · ${dt(o.closed || Date.now())}</div><div>${orderLabel(o)}${o.cust && o.cust.name ? " · " + esc(o.cust.name) : ""}</div>${o.type === "delivery" && o.cust ? `<div>${esc(o.cust.phone)}<br>${esc(o.cust.addr)}</div>` : ""}<hr><table>${live(o).map(i => `<tr><td>${i.qty}× ${esc(i.name)}${i.opt !== "Regular" ? " " + esc(i.opt) : ""}</td><td class="r">${money(i.price * i.qty)}</td></tr>`).join("")}</table><hr><table><tr><td>Subtotal</td><td class="r">${money(sub(o))}</td></tr>${o.disc ? `<tr><td>Discount</td><td class="r">-${money(o.disc)}</td></tr>` : ""}<tr><td>VAT ${st.vat}% (included)</td><td class="r">${money(vat)}</td></tr><tr><td class="xl">TOTAL</td><td class="r xl">${money(t)}</td></tr>${o.pay && !dlv ? `<tr><td>Paid by</td><td class="r">${o.pay === "COD" ? "Cash on delivery" : o.pay === "Card" ? "Card" : "Cash"}</td></tr>` : ""}${o.changeFor && dlv ? `<tr><td>Customer pays</td><td class="r">${money(o.changeFor)}</td></tr><tr><td>Change</td><td class="r">${money(o.changeFor - total(o))}</td></tr>` : ""}${o.cash ? `<tr><td>Cash given</td><td class="r">${money(o.cash)}</td></tr><tr><td>Change</td><td class="r">${money(o.cash - t)}</td></tr>` : ""}</table><hr><div class="c">Thank you · شكراً لزيارتكم</div>`);
+  const st = S.settings, t = total(o), vat = r2(t * st.vat / (100 + st.vat)), m2 = n => r2(n).toFixed(2);
+  const L = live(o), qty = L.reduce((s, i) => s + i.qty, 0), dr = driverById(o.driver), cu = o.cust || {};
+  const kind = o.type === "table" ? "Table " + o.table : o.type === "delivery" ? "Delivery" : "Takeaway";
+  const row = (a, b, cls) => `<tr${cls ? ` class="${cls}"` : ""}><td class="k">${a}</td><td class="r">${b}</td></tr>`;
+  const items = L.map(i => { const m = {ar: i.ar}; return `<tr><td colspan="2" class="b">${esc(i.name)}${i.opt !== "Regular" ? " (" + esc(i.opt) + ")" : ""}${m && m.ar ? `<div class="ar sm">${esc(m.ar)}</div>` : ""}</td></tr><tr><td>&nbsp;&nbsp;${i.qty} x ${m2(i.price)}</td><td class="r">${m2(i.price * i.qty)}</td></tr>`; }).join("");
+  const pay = o.pay === "COD" ? "Cash on delivery" : o.pay === "Card" ? "Card" : o.pay === "Cash" ? "Cash" : "";
+  printHTML(`<h1>${esc(st.name)}</h1><div class="c ar">مطعم المهاجر</div><div class="c sm">Shop 09, CEO Building, DIP 1, Dubai</div><div class="c sm">Tel 058 181 5609</div><div class="c sm">WhatsApp 055 335 7514</div>${st.trn ? `<div class="c b">TRN: ${esc(st.trn)}</div>` : ""}
+  <hr><div class="c xl">${bill ? "BILL" : "TAX INVOICE"}</div>${bill ? `<div class="c sm">(not paid yet)</div>` : ""}${dlv ? `<div class="c xl">CASH ON DELIVERY</div>` : ""}
+  <table>${row("Invoice", "<b>#" + o.no + "</b>")}${row("Date", dt(o.closed || Date.now()))}${row("Order", kind)}${o.by ? row("Taken by", esc(o.by)) : ""}${o.closedBy && !bill ? row("Cashier", esc(o.closedBy)) : ""}${dr ? row("Driver", esc(dr.name)) : ""}</table>
+  ${cu.name || cu.phone || cu.addr ? `<hr>${cu.name ? `<div>Customer: ${esc(cu.name)}</div>` : ""}${cu.phone ? `<div>Phone: ${esc(cu.phone)}</div>` : ""}${o.type === "delivery" && cu.addr ? `<div>Address: ${esc(cu.addr)}</div>` : ""}` : ""}
+  <hr><table><tr><td class="b">ITEM</td><td class="r b">AED</td></tr>${items}</table>
+  <hr><table>${row("Items", qty)}${o.disc ? row("Subtotal", m2(sub(o))) + row("Discount" + (o.discReason ? " (" + esc(o.discReason) + ")" : ""), "-" + m2(o.disc)) : ""}${row("Total excl. VAT", m2(t - vat))}${row("VAT " + st.vat + "%", m2(vat))}</table>
+  <hr><table>${row("TOTAL AED", m2(t), "xl")}</table>
+  ${pay && !bill && !dlv ? `<table>${row("Paid by", pay)}${o.cash ? row("Cash given", m2(o.cash)) + row("Change", m2(o.cash - t)) : ""}</table>` : ""}${o.changeFor && dlv ? `<table>${row("Customer pays", m2(o.changeFor))}${row("Change", m2(o.changeFor - t))}</table>` : ""}
+  ${o.note ? `<hr><div>Note: ${esc(o.note)}</div>` : ""}<hr><div class="c">Thank you for visiting!</div><div class="c ar">شكراً لزيارتكم</div><div class="c sm">Prices include VAT</div>`);
   log(bill ? "Bill printed" : dlv ? "Delivery invoice printed" : "Receipt printed", "#" + o.no);
 }
 
