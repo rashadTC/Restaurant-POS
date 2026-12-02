@@ -577,13 +577,13 @@ VIEWS.takeaway = () => {
 };
 
 /* Order screen */
-function startCart(type, extra) { cart = Object.assign({type, table: null, cust: {name: "", phone: "", addr: "", loc: ""}, items: [], note: "", addTo: null}, extra || {}); view = "order"; render(); }
+function startCart(type, extra) { cart = Object.assign({type, table: null, cust: {name: "", phone: "", addr: "", loc: ""}, items: [], note: "", addTo: null, modify: null}, extra || {}); view = "order"; render(); }
 VIEWS.order = () => {
   if (!cart) { view = "tables"; return VIEWS.tables(); }
   const cats = [{id: "all", en: "All", icon: "⭐"}].concat(S.cats);
-  const addO = cart.addTo && byId(cart.addTo);
+  const addO = (cart.modify || cart.addTo) && byId(cart.modify || cart.addTo);
   let head;
-  if (addO) head = `<div class="row"><b style="font-size:17px">Add items · ${addO.type === "table" ? "Table " + addO.table : TYPE[addO.type]}</b><span class="sp"></span><span class="muted">#${addO.no}</span></div><div class="small muted">Only the new items will print in the kitchen.</div>`;
+  if (addO) head = `<div class="row"><b style="font-size:17px">✏️ Modify #${addO.no}</b><span class="sp"></span><span class="muted">${addO.type === "table" ? "Table " + addO.table : TYPE[addO.type]}</span></div><div class="small muted">Use − and + to change, or tap dishes to add. Only the changes print in the kitchen.</div>`;
   else {
     head = `<div class="seg" style="margin-bottom:8px">${["table", "delivery", "takeaway"].map(t => `<button class="${cart.type === t ? "on" : ""}" data-a="cartType" data-type="${t}">${TYPE[t]}</button>`).join("")}</div>`;
     if (cart.type === "table") {
@@ -608,7 +608,7 @@ VIEWS.order = () => {
       <div class="ft">
         <input id="cNote" data-in="cNote" placeholder="📝 Note for kitchen" value="${esc(cart.note)}">
         <div class="tot"><span>Total</span><span id="cartTot">${aed(t)}</span></div>
-        <button class="btn p full" data-a="sendCart" style="min-height:54px;font-size:17px">${addO ? "✅ Add to order" : "✅ Send to kitchen"}</button>
+        <button class="btn p full" data-a="sendCart" style="min-height:54px;font-size:17px">${addO ? "✅ Save changes" : "✅ Send to kitchen"}</button>
       </div>
     </aside>
   </div><button class="mcart" data-a="toCart"><span id="mcartN">🛒 ${cart.items.reduce((s, i) => s + i.qty, 0)} items</span><span id="mcartT">${aed(t)} · View ↓</span></button>`;
@@ -621,7 +621,7 @@ function itemsGrid() {
 }
 function cartLines() {
   if (!cart.items.length) return `<div class="empty small" style="margin:10px 0">Tap dishes to add them</div>`;
-  return cart.items.map((i, x) => `<div class="line"><div class="m"><b>${esc(i.name)}</b><small>${i.opt !== "Regular" ? esc(i.opt) + " · " : ""}${money(i.price)} each${i.note ? ` · <b style="display:inline;color:var(--red)">${esc(i.note)}</b>` : ""}</small><div><button class="btn sm o" style="min-height:28px;padding:3px 8px;margin-top:4px" data-a="lineNote" data-x="${x}">✏️ Note</button></div></div><div class="qty"><button data-a="qty" data-x="${x}" data-d="-1">−</button><span>${i.qty}</span><button data-a="qty" data-x="${x}" data-d="1">+</button></div></div>`).join("");
+  return cart.items.map((i, x) => `<div class="line" style="${i.orig && i.qty === 0 ? "opacity:.5" : ""}"><div class="m"><b class="${i.orig && i.qty === 0 ? "vline" : ""}">${esc(i.name)}</b>${i.orig ? `<small style="display:block;color:${i.qty < i.orig ? "var(--bad)" : i.qty > i.orig ? "var(--ok)" : "var(--mute)"};font-weight:700">${i.qty === i.orig ? "Already ordered" : i.qty === 0 ? "Will be removed" : i.qty < i.orig ? "Reduced from " + i.orig : "Was " + i.orig + " (+" + (i.qty - i.orig) + ")"}</small>` : cart.modify ? `<small style="display:block;color:var(--ok);font-weight:700">New</small>` : ""}<small>${i.opt !== "Regular" ? esc(i.opt) + " · " : ""}${money(i.price)} each${i.note ? ` · <b style="display:inline;color:var(--red)">${esc(i.note)}</b>` : ""}</small><div><button class="btn sm o" style="min-height:28px;padding:3px 8px;margin-top:4px" data-a="lineNote" data-x="${x}">✏️ Note</button></div></div><div class="qty"><button data-a="qty" data-x="${x}" data-d="-1">−</button><span>${i.qty}</span><button data-a="qty" data-x="${x}" data-d="1">+</button></div></div>`).join("");
 }
 function refreshCart() { const t = aed(cart.items.reduce((s, i) => s + i.price * i.qty, 0)); $("#cartLines").innerHTML = cartLines(); $("#cartTot").textContent = t; if ($("#mcartN")) { $("#mcartN").textContent = "🛒 " + cart.items.reduce((s, i) => s + i.qty, 0) + " items"; $("#mcartT").textContent = t + " · View ↓"; } }
 function addToCart(m, oi) {
@@ -630,7 +630,40 @@ function addToCart(m, oi) {
   if (ex) ex.qty++; else cart.items.push({k: uid(), mid: m.id, name: m.en, ar: m.ar, opt: o[0], price: o[1], qty: 1, note: ""});
   refreshCart(); toast("Added " + m.en + (o[0] !== "Regular" ? " · " + o[0] : ""));
 }
+function changeTicket(o, adds, rems) {
+  printHTML(`<div class="c xl">${orderLabel(o)}</div><div class="c b">Order #${o.no}</div><div class="c">${dt(Date.now())}</div><div class="c xl">** ORDER CHANGED **</div><hr>${adds.length ? `<div class="b">ADD:</div><table>${adds.map(i => `<tr><td class="xl">+${i.qty}</td><td class="xl">${esc(i.name)}${i.opt !== "Regular" ? " (" + esc(i.opt) + ")" : ""}${i.note ? `<div class="b">→ ${esc(i.note)}</div>` : ""}</td></tr>`).join("")}</table>` : ""}${rems.length ? `<hr><div class="b">CANCEL / DO NOT MAKE:</div><table>${rems.map(i => `<tr><td class="xl">−${i.qty}</td><td class="xl">${esc(i.name)}${i.opt !== "Regular" ? " (" + esc(i.opt) + ")" : ""}</td></tr>`).join("")}</table>` : ""}<hr><div class="c">By ${esc(S.user ? S.user.name : "")}</div>`);
+  log("Change ticket printed", "#" + o.no);
+}
+function saveModify() {
+  const o = byId(cart.modify);
+  if (!o || !["new", "open", "ready", "out"].includes(o.status)) return toast("This order can no longer be changed");
+  const reds = [], incs = [];
+  live(o).forEach(i => { const c = cart.items.find(x => x.k === i.k), nq = c ? c.qty : 0; if (nq < i.qty) reds.push({i, nq}); else if (nq > i.qty) incs.push({i, add: nq - i.qty}); if (c && c.note !== i.note) i.note = c.note; });
+  const news = cart.items.filter(x => !x.orig && x.qty > 0);
+  if (!reds.length && !incs.length && !news.length) { if (cart.note) { o.note = (o.note ? o.note + " | " : "") + cart.note; save(); } go(o.type === "table" ? "tables" : o.type); return toast("No changes"); }
+  if (!reds.length && live(o).length === 0) return toast("Add at least one dish");
+  if (reds.length && reds.every(x => x.nq === 0) && !incs.length && !news.length && reds.length === live(o).length) return toast("All items removed. Use Cancel order instead.");
+  const apply = info => {
+    const before = total(o), round = Math.max(...o.items.map(i => i.round || 1)) + 1, adds = [], rems = [];
+    reds.forEach(({i, nq}) => { rems.push({name: i.name, opt: i.opt, qty: i.qty - nq, price: i.price}); if (nq === 0) i.void = info; else i.qty = nq; });
+    incs.forEach(({i, add}) => { const n = {...i, k: uid(), qty: add, round}; delete n.void; delete n.orig; o.items.push(n); adds.push(n); });
+    news.forEach(x => { const n = {...x, k: uid(), round}; delete n.orig; o.items.push(n); adds.push(n); });
+    if (cart.note) o.note = (o.note ? o.note + " | " : "") + cart.note;
+    if (adds.length && o.status === "ready") o.status = "open";
+    const m = {at: Date.now(), by: S.user.name, reason: info ? info.reason : "Items added", remark: info ? info.remark : "", adds: adds.map(i => ({name: i.name, opt: i.opt, qty: i.qty, price: i.price})), rems, before, after: total(o)};
+    o.mods = (o.mods || []).concat(m);
+    const txt = adds.map(i => "+" + i.qty + " " + i.name).concat(rems.map(i => "−" + i.qty + " " + i.name)).join(", ");
+    log("Order modified", "#" + o.no + ": " + txt + " · " + aed(before) + " → " + aed(m.after) + (info ? " · " + info.reason + " – " + info.remark : ""));
+    save(); closeModal();
+    if (autoP()) changeTicket(o, adds, rems);
+    go(o.type === "table" ? "tables" : o.type);
+    toast("✅ #" + o.no + " changed · " + aed(m.after), autoP() ? null : "🖨️ Print", () => changeTicket(o, adds, rems));
+  };
+  if (reds.length) reasonModal("Why are items removed?", reds.map(x => "−" + (x.i.qty - x.nq) + " " + x.i.name).join(", ") + " · this goes into the modified orders report", apply, ["Customer changed mind", "Wrong item entered", "Item not available", "Customer waited too long", "Other"]);
+  else apply(null);
+}
 function sendCart() {
+  if (cart.modify) return saveModify();
   if (!cart.items.length) return toast("Add at least one dish");
   if (cart.addTo) {
     const o = byId(cart.addTo);
@@ -679,7 +712,7 @@ function orderModal(id) {
   rounds.forEach(r => {
     if (rounds.length > 1) h += `<div class="round">${r === 1 ? "First order" : "Added · round " + r}</div>`;
     o.items.filter(i => (i.round || 1) === r).forEach(i => {
-      h += `<div class="line"><div class="m ${i.void ? "vline" : ""}"><b>${i.qty}× ${esc(i.name)}</b><small>${i.opt !== "Regular" ? esc(i.opt) + " · " : ""}${money(i.price)} each${i.note ? " · " + esc(i.note) : ""}${i.void ? ` · removed: ${esc(i.void.reason)}` : ""}</small></div><b>${money(i.price * i.qty)}</b>${canEdit && !i.void ? `<button class="btn sm o" data-a="voidItem" data-id="${o.id}" data-k="${i.k}" title="Remove item">✕</button>` : ""}</div>`;
+      h += `<div class="line"><div class="m ${i.void ? "vline" : ""}"><b>${i.qty}× ${esc(i.name)}</b><small>${i.opt !== "Regular" ? esc(i.opt) + " · " : ""}${money(i.price)} each${i.note ? " · " + esc(i.note) : ""}${i.void ? ` · removed: ${esc(i.void.reason)}` : ""}</small></div><b>${money(i.price * i.qty)}</b></div>`;
     });
   });
   if (o.note) h += `<div class="small" style="margin-top:8px">📝 ${esc(o.note)}</div>`;
@@ -689,7 +722,8 @@ function orderModal(id) {
   if (n) h += `<button class="btn ${n[2] === "amber" ? "" : n[2] === "blue" ? "b" : "g"} big1" style="margin-top:14px;${n[2] === "amber" ? "background:var(--warn);color:#fff" : ""}" data-a="${n[0]}" data-id="${o.id}">${n[1]}</button>`;
   const M = [];
   const b = (a, l, c) => M.push(`<button class="btn ${c || ""}" data-a="${a}" data-id="${o.id}">${l}</button>`);
-  if (["open", "ready"].includes(o.status)) h += `<div class="acts"><button class="btn b" style="min-height:52px;font-size:17px" data-a="addMore" data-id="${o.id}">➕ Add items</button>${o.type === "table" ? `<button class="btn" style="min-height:52px;font-size:17px" data-a="printBill" data-id="${o.id}">🧾 Print bill</button>` : ""}</div>`;
+  if (["new", "open", "ready", "out"].includes(o.status)) h += `<div class="acts"><button class="btn b" style="min-height:52px;font-size:17px" data-a="addMore" data-id="${o.id}">✏️ Modify order</button>${o.type === "table" && o.status !== "new" ? `<button class="btn" style="min-height:52px;font-size:17px" data-a="printBill" data-id="${o.id}">🧾 Print bill</button>` : ""}</div>`;
+  if ((o.mods || []).length) h += `<div class="small muted" style="margin-top:8px">✏️ Changed ${o.mods.length}× · last by ${esc(o.mods[o.mods.length - 1].by)} at ${tm(o.mods[o.mods.length - 1].at)}</div>`;
   if (o.status === "new") b("cancelOrder", "✕ Reject", "o");
   if (o.type === "delivery" && o.driver && ["open", "ready", "out"].includes(o.status)) b("resendDriver", "💬 WhatsApp driver", "w");
   if (o.type === "delivery" && o.status === "open" && !o.driver) b("assign", "🛵 Choose driver now");
@@ -802,7 +836,7 @@ VIEWS.dashboard = () => {
   const done = S.orders.filter(o => o.status === "done" && o.closed >= t0);
   const sales = done.reduce((s, o) => s + total(o), 0);
   const canc = tod.filter(o => o.status === "cancelled");
-  const act = S.orders.filter(o => ["open", "ready"].includes(o.status));
+  const act = S.orders.filter(o => ["open", "ready", "out"].includes(o.status));
   const tables = act.filter(o => o.type === "table").sort((a, b) => a.created - b.created);
   const withDrivers = S.orders.filter(o => o.type === "delivery" && o.status === "done" && !o.settled).reduce((s, o) => s + total(o), 0);
   const purch = S.purchases.filter(p => p.date >= t0).reduce((s, p) => s + p.amount, 0);
@@ -824,9 +858,21 @@ VIEWS.dashboard = () => {
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));margin-top:12px">
     <div class="card"><h3>Active tables</h3>${tables.length ? `<table class="t">${tables.map(o => `<tr><td><b>Table ${o.table}</b> · #${o.no}</td><td><span class="timer" data-since="${o.created}">0:00</span></td><td class="r">${aed(total(o))}</td></tr>`).join("")}</table>` : `<p class="muted">No busy tables</p>`}</div>
     <div class="card"><h3>Sales by hour (today)</h3><div class="bars" style="margin-bottom:22px">${hours.map(x => `<div style="height:${x.v / mx * 100}%" title="${x.h}:00 · ${aed(x.v)}"><span>${x.h}</span></div>`).join("")}</div></div>
+    <div class="card" style="grid-column:1/-1"><div class="row"><h3 style="margin:0">🍽️ Items today (live)</h3><span class="sp"></span><span class="chip c-ready">● updates every 5 s</span></div>${(() => { const sold = itemStats(done), cook = itemStats(act), keys = [...new Set(sold.map(x => x.name + "|" + x.opt).concat(cook.map(x => x.name + "|" + x.opt)))]; if (!keys.length) return `<p class="muted">Nothing sold yet today.</p>`; const f = (L, k) => L.find(x => x.name + "|" + x.opt === k) || {q: 0, v: 0}; const rows = keys.map(k => { const [n, op] = k.split("|"); return {n, op, s: f(sold, k), c: f(cook, k)}; }).sort((a, b) => (b.s.q + b.c.q) - (a.s.q + a.c.q)); return `<table class="t" style="margin-top:8px"><tr><th>Dish</th><th class="r">Sold (paid)</th><th class="r">In progress</th><th class="r">Sales AED</th></tr>${rows.map(x => `<tr><td>${esc(x.n)}${x.op !== "Regular" ? " <span class='muted small'>(" + esc(x.op) + ")</span>" : ""}</td><td class="r"><b>${x.s.q}</b></td><td class="r">${x.c.q ? `<span class="chip c-open">${x.c.q} cooking/serving</span>` : "–"}</td><td class="r">${money(x.s.v)}</td></tr>`).join("")}</table>`; })()}</div>
     <div class="card"><h3>Latest activity</h3><div class="feed">${S.log.slice(-12).reverse().map(l => `<div><b>${tm(l.t)}</b> · ${esc(l.a)} <span class="muted">${esc(l.d)}</span></div>`).join("")}</div></div>
   </div>`;
 };
+
+/* Item-wise stats */
+function itemStats(orders) {
+  const m = {};
+  orders.forEach(o => live(o).forEach(i => {
+    const k = (i.mid || i.name) + "|" + i.opt, mi = menuById(i.mid), cat = mi ? (S.cats.find(c => c.id === mi.cat) || {}).en : "Other";
+    m[k] = m[k] || {name: i.name, opt: i.opt, cat: cat || "Other", q: 0, v: 0};
+    m[k].q += i.qty; m[k].v += i.qty * i.price;
+  }));
+  return Object.values(m).sort((a, b) => b.v - a.v);
+}
 
 /* Reports */
 function period() {
@@ -843,8 +889,11 @@ VIEWS.reports = () => {
   const inP = t => t >= a && t < b;
   const done = S.orders.filter(o => o.status === "done" && inP(o.closed));
   const canc = S.orders.filter(o => o.status === "cancelled" && inP(o.cancel.at));
-  const voids = []; S.orders.forEach(o => o.items.forEach(i => { if (i.void && inP(i.void.at)) voids.push({o, i}); }));
-  const sales = r2(done.reduce((s, o) => s + total(o), 0));
+  const mods = []; S.orders.forEach(o => (o.mods || []).forEach(m => { if (inP(m.at)) mods.push({o, m}); }));
+  mods.sort((x, y) => y.m.at - x.m.at);
+  const its = itemStats(done), itq = (ui.itemq || "").trim().toLowerCase(), itF = its.filter(x => !itq || (x.name + " " + x.cat).toLowerCase().includes(itq));
+  const itCats = [...new Set(itF.map(x => x.cat))];
+  const sales = r2(done.reduce((s, o) => s + total(o), 0)), sub0 = Math.max(1, done.reduce((s, o) => s + sub(o), 0));
   const disc = r2(done.reduce((s, o) => s + (o.disc || 0), 0));
   const pur = S.purchases.filter(p => inP(p.date));
   const purT = r2(pur.reduce((s, p) => s + p.amount, 0));
@@ -870,18 +919,23 @@ VIEWS.reports = () => {
     ${ui.rep === "custom" ? `<input type="date" id="rFrom" data-ch="rFrom" value="${ui.repFrom}" style="width:auto"><input type="date" id="rTo" data-ch="rTo" value="${ui.repTo}" style="width:auto">` : ""}
     <button class="btn o sm" data-a="print">🖨️ Print</button></div>
   <h3>${esc(label)} · ${esc(S.settings.name)}</h3>
-  <div class="grid g4">${stat("Sales", aed(sales), done.length + " orders")}${stat("Average order", aed(done.length ? sales / done.length : 0))}${stat("Discounts given", aed(disc))}${stat("Cancelled", canc.length + " orders", aed(canc.reduce((s, o) => s + total(o), 0)) + " · " + voids.length + " items removed")}${stat("Purchases", aed(purT), pur.length + " bills")}${stat("Sales − purchases", aed(sales - purT))}</div>
+  <div class="grid g4">${stat("Sales", aed(sales), done.length + " orders")}${stat("Average order", aed(done.length ? sales / done.length : 0))}${stat("Discounts given", aed(disc))}${stat("Cancelled", canc.length + " orders", aed(canc.reduce((s, o) => s + total(o), 0)))}${stat("Modified", new Set(mods.map(x => x.o.id)).size + " orders", "value change " + aed(mods.reduce((s, x) => s + x.m.after - x.m.before, 0)))}${stat("Purchases", aed(purT), pur.length + " bills")}${stat("Sales − purchases", aed(sales - purT))}</div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));margin-top:12px">
     <div class="card"><h3>Sales by ${multiDay ? "day" : "hour"}</h3><div class="bars" style="margin-bottom:22px">${bars.map(x => `<div style="height:${x.v / mx * 100}%" title="${x.l} · ${aed(x.v)}"><span>${x.l}</span></div>`).join("")}</div></div>
     <div class="card"><h3>By order type</h3><table class="t">${byType.map(x => `<tr><td>${TYPE[x.t]}</td><td>${x.n} orders</td><td class="r"><b>${aed(x.v)}</b></td></tr>`).join("")}<tr><td>💵 Cash at counter</td><td>${done.filter(o => o.pay === "Cash").length}</td><td class="r">${aed(done.filter(o => o.pay === "Cash").reduce((s, o) => s + total(o), 0))}</td></tr><tr><td>🛵 Cash on delivery</td><td>${done.filter(o => o.pay === "COD").length}</td><td class="r">${aed(done.filter(o => o.pay === "COD").reduce((s, o) => s + total(o), 0))}</td></tr></table></div>
-    <div class="card"><h3>Best sellers</h3><div class="blist">${top.map(([k, v]) => `<div class="bl"><span style="width:44%">${esc(k)}</span><i style="width:${v.v / tMax * 30}%"></i><span class="sp"></span><span class="small muted">${v.q}×</span><b>${money(v.v)}</b></div>`).join("") || `<p class="muted">No sales</p>`}</div></div>
+    <div class="card"><h3>Top 5 dishes</h3><div class="blist">${its.slice(0, 5).map(x => `<div class="bl"><span style="width:44%">${esc(x.name)}${x.opt !== "Regular" ? " (" + esc(x.opt) + ")" : ""}</span><i style="width:${x.v / Math.max(1, its[0] ? its[0].v : 1) * 30}%"></i><span class="sp"></span><span class="small muted">${x.q}×</span><b>${money(x.v)}</b></div>`).join("") || `<p class="muted">No sales</p>`}</div></div>
     <div class="card"><h3>Purchases by category</h3><table class="t">${Object.entries(pcat).sort((x, y) => y[1] - x[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${aed(v)}</td></tr>`).join("") || `<tr><td class="muted">No purchases</td></tr>`}</table></div>
     <div class="card"><h3>Delivery performance</h3><div class="grid" style="grid-template-columns:repeat(3,1fr)"><div><div class="small muted">Average time</div><b style="font-size:22px">${avgMin} min</b></div><div><div class="small muted">On time</div><b style="font-size:22px">${withEta.length ? Math.round(onTime / withEta.length * 100) : 0}%</b></div><div><div class="small muted">Failed</div><b style="font-size:22px">${failedN}</b></div></div></div>
     <div class="card"><h3>Drivers</h3><table class="t"><tr><th>Driver</th><th>Deliveries</th><th class="r">Value</th></tr>${drv.map(x => `<tr><td>${esc(x.d.name)}</td><td>${x.n}</td><td class="r">${aed(x.v)}</td></tr>`).join("") || `<tr><td colspan="3" class="muted">No deliveries</td></tr>`}</table>${setl.length ? `<p class="small muted">Cash collected: ${aed(setl.reduce((s, x) => s + x.received, 0))} · differences: ${aed(setl.reduce((s, x) => s + x.diff, 0))}</p>` : ""}</div>
   </div>
+  <div class="card" style="margin-top:12px"><div class="row"><h3 style="margin:0">🍽️ Item-wise sales</h3><span class="muted small">${its.reduce((s, x) => s + x.q, 0)} items · ${aed(its.reduce((s, x) => s + x.v, 0))}</span><span class="sp"></span><input class="noprint" data-in="itemq" id="itemq" placeholder="🔍 Search dish or category" value="${esc(ui.itemq || "")}" style="width:220px"><button class="btn o sm noprint" data-a="csvItems">⬇ Excel (CSV)</button></div>
+    ${itF.length ? `<table class="t" style="margin-top:8px"><tr><th>Dish</th><th>Size</th><th class="r">Qty sold</th><th class="r">Sales (AED)</th><th class="r">% of sales</th></tr>${itCats.map(c => { const L = itF.filter(x => x.cat === c); return `<tr><td colspan="5" style="background:#faf6f0"><b>${esc(c)}</b> <span class="muted small">· ${L.reduce((s, x) => s + x.q, 0)} items · ${aed(L.reduce((s, x) => s + x.v, 0))}</span></td></tr>` + L.map(x => `<tr><td>${esc(x.name)}</td><td>${x.opt !== "Regular" ? esc(x.opt) : ""}</td><td class="r"><b>${x.q}</b></td><td class="r">${money(x.v)}</td><td class="r">${sales ? (x.v / sub0 * 100).toFixed(1) : 0}%</td></tr>`).join(""); }).join("")}</table>` : `<p class="muted">No items sold in this period.</p>`}
+  </div>
+  <div class="card" style="margin-top:12px"><div class="row"><h3 style="margin:0">✏️ Modified orders</h3><span class="sp"></span><button class="btn o sm noprint" data-a="csvMods">⬇ Excel (CSV)</button></div>
+    ${mods.length ? `<table class="t" style="margin-top:8px"><tr><th>Order</th><th>When</th><th>Type</th><th>Changes</th><th class="r">Before</th><th class="r">After</th><th>Reason</th><th>Remark</th><th>By</th></tr>${mods.map(({o, m}) => `<tr><td>#${o.no}</td><td>${dt(m.at)}</td><td>${TYPE[o.type]}</td><td>${m.adds.map(i => `<span style="color:var(--ok)">+${i.qty} ${esc(i.name)}</span>`).concat(m.rems.map(i => `<span style="color:var(--bad)">−${i.qty} ${esc(i.name)}</span>`)).join(", ")}</td><td class="r">${money(m.before)}</td><td class="r"><b>${money(m.after)}</b></td><td>${esc(m.reason)}</td><td>${esc(m.remark)}</td><td>${esc(m.by)}</td></tr>`).join("")}</table>` : `<p class="muted">No orders were changed in this period.</p>`}
+  </div>
   <div class="card" style="margin-top:12px"><div class="row"><h3 style="margin:0">Cancelled orders</h3><span class="sp"></span><button class="btn o sm noprint" data-a="csvCancel">⬇ Excel (CSV)</button></div>
     ${canc.length ? `<table class="t" style="margin-top:8px"><tr><th>Order</th><th>When</th><th>Type</th><th class="r">Amount</th><th>Reason</th><th>Remark</th><th>By</th></tr>${canc.sort((x, y) => y.cancel.at - x.cancel.at).map(o => `<tr><td>#${o.no}</td><td>${dt(o.cancel.at)}</td><td>${TYPE[o.type]}</td><td class="r">${money(total(o))}</td><td>${esc(o.cancel.reason)}</td><td>${esc(o.cancel.remark)}</td><td>${esc(o.cancel.by)}</td></tr>`).join("")}</table>` : `<p class="muted">No cancelled orders in this period.</p>`}
-    ${voids.length ? `<h3 style="margin-top:14px">Items removed from orders</h3><table class="t"><tr><th>Order</th><th>When</th><th>Item</th><th class="r">Value</th><th>Reason</th><th>Remark</th><th>By</th></tr>${voids.map(({o, i}) => `<tr><td>#${o.no}</td><td>${dt(i.void.at)}</td><td>${i.qty}× ${esc(i.name)}</td><td class="r">${money(i.qty * i.price)}</td><td>${esc(i.void.reason)}</td><td>${esc(i.void.remark)}</td><td>${esc(i.void.by)}</td></tr>`).join("")}</table>` : ""}
   </div>
   <div class="row noprint" style="margin-top:12px"><button class="btn o" data-a="csvOrders">⬇ All orders (CSV)</button><button class="btn o" data-a="csvPurch">⬇ Purchases (CSV)</button></div>`;
 };
@@ -1070,7 +1124,7 @@ const ACT = {
   startType: d => { closeModal(); startCart(d.type); },
   startTable: d => startCart("table", {table: +d.t}),
   cartType: d => { cart.type = d.type; render(); },
-  cancelCart: () => { const leave = () => { const back = cart && cart.addTo ? (byId(cart.addTo).type === "table" ? "tables" : byId(cart.addTo).type) : (cart ? (cart.type === "table" ? "tables" : cart.type) : "tables"); go(back); }; if (cart && cart.items.length) ask("Discard this order? The dishes you added will be lost.", "Yes, discard", leave, true); else leave(); },
+  cancelCart: () => { const leave = () => { const mo = cart && byId(cart.modify || cart.addTo); const back = mo ? (mo.type === "table" ? "tables" : mo.type) : (cart ? (cart.type === "table" ? "tables" : cart.type) : "tables"); go(back); }; if (cart && cart.items.length && !cart.modify) ask("Discard this order? The dishes you added will be lost.", "Yes, discard", leave, true); else leave(); },
   cat: d => { ui.cat = d.c; document.querySelectorAll(".cat").forEach(b => b.classList.toggle("on", b.dataset.c === d.c)); $("#items").innerHTML = itemsGrid(); },
   addItem: d => {
     const m = menuById(d.id); if (!m) return;
@@ -1079,7 +1133,7 @@ const ACT = {
     modal(`<div class="mh"><h3>${esc(m.en)}</h3><button class="x" data-a="close">✕</button></div><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">${m.opts.map((o, i) => `<button class="btn o" style="min-height:80px;flex-direction:column;font-size:17px" data-a="pickOpt" data-id="${m.id}" data-i="${i}">${esc(o[0])}<b style="color:var(--red)">${aed(o[1])}</b></button>`).join("")}</div>`);
   },
   pickOpt: d => { closeModal(); addToCart(menuById(d.id), +d.i); },
-  qty: d => { const i = cart.items[+d.x]; i.qty += +d.d; if (i.qty <= 0) cart.items.splice(+d.x, 1); refreshCart(); },
+  qty: d => { const i = cart.items[+d.x]; i.qty += +d.d; if (i.qty <= 0) { if (i.orig) i.qty = 0; else cart.items.splice(+d.x, 1); } refreshCart(); },
   lineNote: d => {
     const i = cart.items[+d.x];
     modal(`<div class="mh"><h3>Note · ${esc(i.name)}</h3><button class="x" data-a="close">✕</button></div><div class="row" style="gap:6px">${["Less spicy", "Extra spicy", "No onion", "Extra sauce", "Well done", "Pack separately"].map(q => `<button class="btn sm o" data-qn="${q}">${q}</button>`).join("")}</div><input id="lnTxt" style="margin-top:10px" value="${esc(i.note)}" placeholder="Type a note"><div class="acts"><button class="btn o" id="lnClr">Clear</button><button class="btn p" id="lnOk">Save note</button></div>`);
@@ -1096,7 +1150,7 @@ const ACT = {
   doAccept: d => { const o = byId(d.id); o.status = "open"; o.accepted = Date.now(); o.eta = o.accepted + +d.m * 60e3; o.no = o.no || ++S.seq; log("Online order accepted", "#" + o.no + " · " + aed(total(o))); save(); closeModal(); render(); if (autoP()) kitchenTicket(o, 1); toast("#" + o.no + " accepted · due " + tm(o.eta), "Message customer", () => waCust(o, "confirm")); },
   markReady: d => { const o = byId(d.id); o.status = "ready"; o.readyAt = Date.now(); log(o.type === "table" ? "Table served" : "Order ready", "#" + o.no); save(); closeModal(); render();
  },
-  addMore: d => { const o = byId(d.id); closeModal(); startCart(o.type, {addTo: o.id}); },
+  addMore: d => { const o = byId(d.id); closeModal(); startCart(o.type, {modify: o.id, items: live(o).map(i => ({...i, orig: i.qty}))}); },
   printBill: d => receipt(byId(d.id), true),
   pay: d => payModal(byId(d.id)),
   moveTable: d => {
@@ -1221,6 +1275,8 @@ Thank you!`, "Ask customer for location", "Customer");
   csvOrders: () => { const [a, b] = period(); csv([["Order", "Created", "Closed", "Type", "Table", "Customer", "Phone", "Status", "Items", "Discount", "Total", "Payment", "Driver", "By"]].concat(S.orders.filter(o => o.created >= a && o.created < b).map(o => [o.no, dt(o.created), o.closed ? dt(o.closed) : "", o.type, o.table || "", (o.cust || {}).name || "", (o.cust || {}).phone || "", o.status, live(o).map(i => i.qty + "x " + i.name + (i.opt !== "Regular" ? " " + i.opt : "")).join("; "), o.disc || 0, total(o), o.pay || "", (driverById(o.driver) || {}).name || "", o.by])), "orders-" + isoDay(a) + ".csv"); },
   csvCancel: () => { const [a, b] = period(); csv([["Order", "Cancelled at", "Type", "Amount", "Reason", "Remark", "By"]].concat(S.orders.filter(o => o.status === "cancelled" && o.cancel.at >= a && o.cancel.at < b).map(o => [o.no, dt(o.cancel.at), o.type, total(o), o.cancel.reason, o.cancel.remark, o.cancel.by])), "cancelled-" + isoDay(a) + ".csv"); },
   csvPurch: () => csv([["Date", "Category", "Supplier", "Bill", "Amount", "Paid", "Note", "By"]].concat(S.purchases.slice().sort((x, y) => x.date - y.date).map(p => [dd(p.date), p.cat, p.supplier, p.bill, p.amount, p.pay, p.note, p.by])), "purchases.csv"),
+  csvItems: () => { const [a, b] = period(); const done = S.orders.filter(o => o.status === "done" && o.closed >= a && o.closed < b); csv([["Category", "Dish", "Size", "Qty sold", "Sales AED"]].concat(itemStats(done).map(x => [x.cat, x.name, x.opt, x.q, r2(x.v)])), "item-sales-" + isoDay(a) + ".csv"); },
+  csvMods: () => { const [a, b] = period(); const rows = []; S.orders.forEach(o => (o.mods || []).forEach(m => { if (m.at >= a && m.at < b) rows.push([o.no, dt(m.at), o.type, m.adds.map(i => "+" + i.qty + " " + i.name).concat(m.rems.map(i => "-" + i.qty + " " + i.name)).join("; "), m.before, m.after, m.reason, m.remark, m.by]); })); csv([["Order", "When", "Type", "Changes", "Before", "After", "Reason", "Remark", "By"]].concat(rows), "modified-orders-" + isoDay(a) + ".csv"); },
   csvLog: () => { const [ra, rb] = rangeOf("lg"); csv([["When", "Who", "Action", "Details"]].concat(S.log.filter(l => l.t >= ra && l.t < rb).map(l => [dt(l.t), l.u, l.a, l.d])), "activity-log-" + isoDay(ra) + ".csv"); }
 };
 
@@ -1245,6 +1301,7 @@ document.addEventListener("input", e => {
     if (c && normPhone(v).length >= 12) { if (!cart.cust.name) { cart.cust.name = c.name; $("#cName").value = c.name; } if ($("#cAddr") && !cart.cust.addr) { cart.cust.addr = c.addr; $("#cAddr").value = c.addr; } if ($("#cLoc") && !cart.cust.loc && c.loc) { cart.cust.loc = c.loc; $("#cLoc").value = c.loc; } $("#custHint").textContent = "✓ Returning customer"; }
   }
   if (k === "mq") { ui.menuq = v; const pos = e.target.selectionStart; render(); const el = $("#mq"); el.focus(); el.setSelectionRange(pos, pos); }
+  if (k === "itemq") { ui.itemq = v; const pos = e.target.selectionStart; render(); const el = $("#itemq"); el.focus(); el.setSelectionRange(pos, pos); }
   if (k === "lq") { ui.logq = v; const pos = e.target.selectionStart; render(); const el = $("#lq"); el.focus(); el.setSelectionRange(pos, pos); }
 });
 document.addEventListener("change", e => {
@@ -1283,7 +1340,7 @@ function tick() {
   $("#clock").textContent = new Date(now).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit", second: "2-digit"});
 }
 setInterval(tick, 1000);
-setInterval(() => { if (view === "dashboard" && !$("#modal").innerHTML) render(); }, 15000);
+setInterval(() => { if (view === "dashboard" && !$("#modal").innerHTML) render(); }, 5000);
 window.addEventListener("storage", e => { if (e.key === KEY) { const before = counts().newWeb; S = load(); if (counts().newWeb > before) beep(); if (view !== "order" && !$("#modal").innerHTML) render(); } });
 
 /* ---------- login ---------- */
