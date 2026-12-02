@@ -308,14 +308,102 @@ function fresh() {
   return {v: 1, seq: 1000, menu: MENU0.map(m => ({...m, active: true})), cats: CATS0, orders: [], purchases: [], pcats: PCATS0.slice(), drivers: [], settlements: [], closes: [], customers: {}, log: [], user: null,
     setup: false, settings: {printV2: true, name: "Al Muhajer Restaurant", trn: "", tables: 12, vat: 5, autoPrint: true, float: 300, eta: 45, autoAccept: false, waGreeting: "", sound: true, pins: {owner: "1234", cashier: "0000"}}};
 }
-function load() {
-  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v) { if (!s.settings.printV2) { s.settings.autoPrint = true; s.settings.printV2 = true; } return s; } } catch (e) {}
-  return fresh();
+/* Storage: IndexedDB on this device (no 5 MB limit). Recent data (HOT_DAYS) stays in memory;
+   older closed orders, logs and cash records move to an on-device archive and stay in the cloud. */
+const HOT_DAYS = 70, KEEP_DAYS = 400, ARCH_KINDS = ["order", "log", "settlement", "close"];
+let idb = null, saveT = null;
+const bc = window.BroadcastChannel ? new BroadcastChannel("almuhajer_pos") : null;
+function idbOpen() {
+  return new Promise(res => {
+    try {
+      const r = indexedDB.open("almuhajer_pos", 1);
+      r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains("state")) d.createObjectStore("state"); if (!d.objectStoreNames.contains("arch")) d.createObjectStore("arch", {keyPath: "key"}).createIndex("t", "t"); };
+      r.onsuccess = () => res(r.result); r.onerror = () => res(null); r.onblocked = () => res(null);
+    } catch (e) { res(null); }
+  });
+}
+function idbReq(store, mode, fn) {
+  return new Promise(res => {
+    if (!idb) return res(undefined);
+    try { const tx = idb.transaction(store, mode), q = fn(tx.objectStore(store)); let out; if (q) q.onsuccess = () => out = q.result; tx.oncomplete = () => res(out === undefined ? true : out); tx.onerror = tx.onabort = () => res(undefined); } catch (e) { res(undefined); }
+  });
+}
+function fixState(s) { if (!s || !s.v) return null; if (!s.settings.printV2) { s.settings.autoPrint = true; s.settings.printV2 = true; } return s; }
+async function load() {
+  if (!idb) idb = await idbOpen();
+  let s = idb ? await idbReq("state", "readonly", st => st.get(KEY)) : null;
+  if (!s || s === true) { s = null; try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {} }
+  return fixState(s) || fresh();
+}
+function flushState() {
+  clearTimeout(saveT); saveT = null;
+  if (!idb) { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("Storage is full. Please take a backup."); } return Promise.resolve(); }
+  return idbReq("state", "readwrite", st => st.put(S, KEY)).then(ok => {
+    if (!ok) { toast("Could not save on this device. Please take a backup."); return; }
+    if (localStorage.getItem(KEY)) localStorage.removeItem(KEY);
+    if (bc) bc.postMessage("saved");
+  });
 }
 function save() {
   S.log = S.log.filter(l => l.t > Date.now() - YEAR);
-  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("Storage is full. Please take a backup."); }
+  if (!saveT) saveT = setTimeout(flushState, 60);
   if (typeof schedulePush === "function") schedulePush();
+}
+window.addEventListener("pagehide", () => { if (saveT) flushState(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && saveT) flushState(); });
+/* when is a record old enough to archive? (0 = never) */
+function archTime(kind, x) {
+  if (kind === "order") { if (x.status === "cancelled") return (x.cancel || {}).at || x.created; if (x.status === "done" && (x.type !== "delivery" || x.settled)) return x.closed; return 0; }
+  if (kind === "log") return x.t;
+  if (kind === "settlement" || kind === "close") return x.at;
+  return 0;
+}
+async function housekeep() {
+  if (!idb) return;
+  const cut = Date.now() - HOT_DAYS * DAY, lastC = S.closes[S.closes.length - 1], out = [];
+  const take = (kind, arr) => arr.filter(x => { const t = archTime(kind, x); if (!t || t >= cut || x === lastC) return true; if (cloud.on && H[kind + ":" + x.id] !== hsh(x)) return true; out.push({key: kind + ":" + x.id, kind, t, data: x}); return false; });
+  const keep = {orders: take("order", S.orders), log: take("log", S.log), settlements: take("settlement", S.settlements), closes: take("close", S.closes)};
+  const old = Date.now() - KEEP_DAYS * DAY;
+  const ok = await idbReq("arch", "readwrite", st => { out.forEach(r => st.put(r)); const c = st.index("t").openCursor(IDBKeyRange.upperBound(old)); c.onsuccess = () => { const k = c.result; if (k) { k.delete(); k.continue(); } }; return null; });
+  if (!ok || !out.length) return;
+  const gone = new Set(out.map(r => r.key));
+  S.orders = S.orders.filter(x => !gone.has("order:" + x.id)); S.log = S.log.filter(x => !gone.has("log:" + x.id));
+  S.settlements = S.settlements.filter(x => !gone.has("settlement:" + x.id)); S.closes = S.closes.filter(x => !gone.has("close:" + x.id));
+  if (typeof H !== "undefined" && H) { gone.forEach(k => delete H[k]); saveH(); }
+  resetArch(); flushState();
+}
+/* Archive for reports that reach further back than HOT_DAYS */
+const ARCH = {from: Infinity, loading: false, orders: [], log: [], settlements: [], closes: []};
+function resetArch() { Object.assign(ARCH, {from: Infinity, orders: [], log: [], settlements: [], closes: []}); }
+const allOrders = () => ARCH.orders.length ? S.orders.concat(ARCH.orders) : S.orders;
+const allLog = () => ARCH.log.length ? ARCH.log.concat(S.log).sort((a, b) => a.t - b.t) : S.log;
+const allSetl = () => ARCH.settlements.length ? S.settlements.concat(ARCH.settlements) : S.settlements;
+function needArch(a) {
+  if (a >= Date.now() - HOT_DAYS * DAY || a >= ARCH.from) return "";
+  if (!ARCH.loading) loadArch(a);
+  return `<div class="banner" style="margin-bottom:10px">⏳ Loading older records…</div>`;
+}
+async function loadArch(a) {
+  ARCH.loading = true;
+  const rows = new Map();
+  try {
+    const loc = await idbReq("arch", "readonly", st => st.index("t").getAll(IDBKeyRange.lowerBound(a)));
+    (Array.isArray(loc) ? loc : []).forEach(r => rows.set(r.key, r.data));
+    if (cloud.on && sb) {
+      const hi = new Date(Date.now() - HOT_DAYS * DAY + 3 * DAY).toISOString();
+      for (let from = 0; ; from += 1000) {
+        const {data, error} = await sb.from("pos_docs").select("kind,id,data").in("kind", ARCH_KINDS).gte("updated_at", new Date(a).toISOString()).lt("updated_at", hi).order("updated_at", {ascending: true}).range(from, from + 999);
+        if (error) throw error;
+        data.forEach(r => rows.set(r.kind + ":" + r.id, r.data));
+        if (data.length < 1000) break;
+      }
+    }
+  } catch (e) { toast("Could not load all older records: " + ((e && e.message) || "error")); }
+  const hot = new Set(); eachDoc((kind, id) => hot.add(kind + ":" + id));
+  resetArch();
+  rows.forEach((d, k) => { if (hot.has(k) || !d) return; const kind = k.slice(0, k.indexOf(":")); ({order: ARCH.orders, log: ARCH.log, settlement: ARCH.settlements, close: ARCH.closes})[kind].push(d); });
+  ARCH.from = a; ARCH.loading = false;
+  if (!$("#modal").innerHTML && view !== "order") render();
 }
 function log(a, d) { S.log.push({id: uid(), t: Date.now(), u: S.user ? S.user.name + " (" + S.user.role + ")" : "System", a, d: d || ""}); }
 const byId = id => S.orders.find(o => o.id === id);
@@ -925,9 +1013,9 @@ VIEWS.reports = () => {
   if (!isOwner()) return `<div class="empty">Owner only</div>`;
   const [a, b, label] = period();
   const inP = t => t >= a && t < b;
-  const done = S.orders.filter(o => o.status === "done" && inP(o.closed));
-  const canc = S.orders.filter(o => o.status === "cancelled" && inP(o.cancel.at));
-  const mods = []; S.orders.forEach(o => (o.mods || []).forEach(m => { if (inP(m.at)) mods.push({o, m}); }));
+  const done = allOrders().filter(o => o.status === "done" && inP(o.closed));
+  const canc = allOrders().filter(o => o.status === "cancelled" && inP(o.cancel.at));
+  const mods = []; allOrders().forEach(o => (o.mods || []).forEach(m => { if (inP(m.at)) mods.push({o, m}); }));
   mods.sort((x, y) => y.m.at - x.m.at);
   const its = itemStats(done), itq = (ui.itemq || "").trim().toLowerCase(), itF = its.filter(x => !itq || (x.name + " " + x.cat).toLowerCase().includes(itq));
   const itCats = [...new Set(itF.map(x => x.cat))];
@@ -945,7 +1033,7 @@ VIEWS.reports = () => {
   else bars = Array.from({length: 14}, (_, i) => i + 10).map(h => ({l: h, v: done.filter(o => new Date(o.closed).getHours() === h).reduce((s, o) => s + total(o), 0)}));
   const mx = Math.max(1, ...bars.map(x => x.v));
   const drv = S.drivers.map(d => ({d, n: done.filter(o => o.driver === d.id).length, v: done.filter(o => o.driver === d.id).reduce((s, o) => s + total(o), 0)})).filter(x => x.n);
-  const setl = S.settlements.filter(s => inP(s.at));
+  const setl = allSetl().filter(s => inP(s.at));
   const dlv = done.filter(o => o.type === "delivery");
   const avgMin = dlv.length ? Math.round(dlv.reduce((s, o) => s + (o.closed - o.created), 0) / dlv.length / 60e3) : 0;
   const withEta = dlv.filter(o => o.eta), onTime = withEta.filter(o => o.closed <= o.eta).length;
@@ -1063,9 +1151,9 @@ function newItemModal() {
 /* Drivers */
 VIEWS.drivers = () => {
   const [a, b] = rangeOf("dr"), inR = x => x >= a && x < b;
-  const dl = S.orders.filter(o => o.type === "delivery" && o.driver && o.status === "done" && inR(o.closed));
-  const failed = S.orders.filter(o => o.type === "delivery" && o.driver && o.failed && inR(o.cancel.at));
-  const setl = S.settlements.filter(s => inR(s.at)).sort((x, y) => y.at - x.at);
+  const dl = allOrders().filter(o => o.type === "delivery" && o.driver && o.status === "done" && inR(o.closed));
+  const failed = allOrders().filter(o => o.type === "delivery" && o.driver && o.failed && inR(o.cancel.at));
+  const setl = allSetl().filter(s => inR(s.at)).sort((x, y) => y.at - x.at);
   return `<div class="row" style="margin-bottom:10px"><h2 style="margin:0">Drivers</h2><span class="sp"></span><button class="btn p" data-a="driverEdit">➕ Add driver</button></div>
   ${rangeBar("dr")}
   <div class="grid g3">${S.drivers.map(d => {
@@ -1116,7 +1204,7 @@ VIEWS.log = () => {
   if (!isOwner()) return `<div class="empty">Owner only</div>`;
   const q = ui.logq.trim().toLowerCase();
   const [ra, rb] = rangeOf("lg");
-  const list = S.log.filter(l => l.t >= ra && l.t < rb && (!q || (l.a + " " + l.d + " " + l.u).toLowerCase().includes(q))).slice(-500).reverse();
+  const list = allLog().filter(l => l.t >= ra && l.t < rb && (!q || (l.a + " " + l.d + " " + l.u).toLowerCase().includes(q))).slice(-500).reverse();
   const oldest = S.log.length ? dd(S.log[0].t) : "—";
   return `<div class="row" style="margin-bottom:10px"><h2 style="margin:0">Activity log</h2><span class="sp"></span><input id="lq" data-in="lq" placeholder="🔍 Search (e.g. price, cancel, Rafiq)" value="${esc(ui.logq)}" style="width:280px"><button class="btn o sm" data-a="csvLog">⬇ CSV</button></div>
   ${rangeBar("lg")}
@@ -1290,7 +1378,8 @@ Thank you!`, "Ask customer for location", "Customer");
     const z = {id: uid(), at: now, from, by: S.user.name, expected: exp, counted: +c, diff, note};
     S.closes.push(z); log("Day closed", "Expected " + aed(exp) + ", counted " + aed(+c) + (diff ? ", difference " + aed(diff) + " – " + note : "")); save(); render();
     const zprint = () => printHTML(`<h1>DAY CLOSING</h1><div class="c">${esc(S.settings.name)}</div><div class="c">${dt(from || now)} → ${dt(now)}</div><hr><table><tr><td>Orders</td><td class="r">${done.length}</td></tr><tr><td>Sales</td><td class="r">${money(done.reduce((s, o) => s + total(o), 0))}</td></tr><tr><td>Cash at counter</td><td class="r">${money(done.filter(o => o.pay === "Cash").reduce((s, o) => s + total(o), 0))}</td></tr><tr><td>Card</td><td class="r">${money(done.filter(o => o.pay === "Card").reduce((s, o) => s + total(o), 0))}</td></tr><tr><td>Cash on delivery</td><td class="r">${money(done.filter(o => o.pay === "COD").reduce((s, o) => s + total(o), 0))}</td></tr><tr><td>Cancelled</td><td class="r">${canc.length}</td></tr></table><hr><table><tr><td>Expected cash</td><td class="r">${money(exp)}</td></tr><tr><td>Counted</td><td class="r">${money(+c)}</td></tr><tr><td class="b">Difference</td><td class="r b">${money(diff)}</td></tr></table>${note ? `<div>Note: ${esc(note)}</div>` : ""}<hr><div class="c">Closed by ${esc(S.user.name)}</div>`);
-    if (autoP()) zprint(); toast("Day closed", autoP() ? null : "🖨️ Print", zprint);
+    if (autoP()) zprint(); toast("Day closed · backup file saved", autoP() ? null : "🖨️ Print", zprint);
+    setTimeout(() => ACT.backup(), 1500);
   },
   addPurchase: () => {
     const date = $("#puDate").value, amt = r2(+$("#puAmt").value), sup = $("#puSup").value.trim();
@@ -1317,15 +1406,15 @@ Thank you!`, "Ask customer for location", "Customer");
     const pcs = $("#sPcats").value.split(",").map(s => s.trim()).filter(Boolean); if (pcs.length) S.pcats = [...new Set(pcs)];
     log("Settings changed", ""); save(); render(); toast("Settings saved");
   },
-  backup: () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], {type: "application/json"})); a.download = "almuhajer-backup-" + isoDay(Date.now()) + ".json"; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 500); log("Backup downloaded", ""); save(); },
+  backup: async () => { const arch = await idbReq("arch", "readonly", st => st.getAll()); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(Object.assign({}, S, {archive: Array.isArray(arch) ? arch : []}))], {type: "application/json"})); a.download = "almuhajer-backup-" + isoDay(Date.now()) + ".json"; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 500); log("Backup downloaded", ""); save(); },
   resetDemo: () => ask("Replace everything with fresh demo data?", "Reset demo", () => { const u = S.user; S = fresh(); seed(S); S.user = u; save(); render(); toast("Demo data reset"); }, true),
   clearAll: () => ask("Delete all orders, purchases, drivers and logs and start empty? The menu stays.", "Start empty", () => { const u = S.user, menu = S.menu, cats = S.cats, st = S.settings, dr = S.drivers; S = fresh(); S.menu = menu; S.cats = cats; S.settings = st; S.drivers = dr; S.setup = true; S.user = u; log("Data cleared", "Started empty"); save(); render(); }, true),
-  csvOrders: () => { const [a, b] = period(); csv([["Order", "Created", "Closed", "Type", "Table", "Customer", "Phone", "Status", "Items", "Discount", "Total", "Payment", "Driver", "By"]].concat(S.orders.filter(o => o.created >= a && o.created < b).map(o => [o.no, dt(o.created), o.closed ? dt(o.closed) : "", o.type, o.table || "", (o.cust || {}).name || "", (o.cust || {}).phone || "", o.status, live(o).map(i => i.qty + "x " + i.name + (i.opt !== "Regular" ? " " + i.opt : "")).join("; "), o.disc || 0, total(o), o.pay || "", (driverById(o.driver) || {}).name || "", o.by])), "orders-" + isoDay(a) + ".csv"); },
-  csvCancel: () => { const [a, b] = period(); csv([["Order", "Cancelled at", "Type", "Amount", "Reason", "Remark", "By"]].concat(S.orders.filter(o => o.status === "cancelled" && o.cancel.at >= a && o.cancel.at < b).map(o => [o.no, dt(o.cancel.at), o.type, total(o), o.cancel.reason, o.cancel.remark, o.cancel.by])), "cancelled-" + isoDay(a) + ".csv"); },
+  csvOrders: () => { const [a, b] = period(); csv([["Order", "Created", "Closed", "Type", "Table", "Customer", "Phone", "Status", "Items", "Discount", "Total", "Payment", "Driver", "By"]].concat(allOrders().filter(o => o.created >= a && o.created < b).map(o => [o.no, dt(o.created), o.closed ? dt(o.closed) : "", o.type, o.table || "", (o.cust || {}).name || "", (o.cust || {}).phone || "", o.status, live(o).map(i => i.qty + "x " + i.name + (i.opt !== "Regular" ? " " + i.opt : "")).join("; "), o.disc || 0, total(o), o.pay || "", (driverById(o.driver) || {}).name || "", o.by])), "orders-" + isoDay(a) + ".csv"); },
+  csvCancel: () => { const [a, b] = period(); csv([["Order", "Cancelled at", "Type", "Amount", "Reason", "Remark", "By"]].concat(allOrders().filter(o => o.status === "cancelled" && o.cancel.at >= a && o.cancel.at < b).map(o => [o.no, dt(o.cancel.at), o.type, total(o), o.cancel.reason, o.cancel.remark, o.cancel.by])), "cancelled-" + isoDay(a) + ".csv"); },
   csvPurch: () => csv([["Date", "Category", "Supplier", "Bill", "Amount", "Paid", "Note", "By"]].concat(S.purchases.slice().sort((x, y) => x.date - y.date).map(p => [dd(p.date), p.cat, p.supplier, p.bill, p.amount, p.pay, p.note, p.by])), "purchases.csv"),
-  csvItems: () => { const [a, b] = period(); const done = S.orders.filter(o => o.status === "done" && o.closed >= a && o.closed < b); csv([["Category", "Dish", "Size", "Qty sold", "Sales AED"]].concat(itemStats(done).map(x => [x.cat, x.name, x.opt, x.q, r2(x.v)])), "item-sales-" + isoDay(a) + ".csv"); },
-  csvMods: () => { const [a, b] = period(); const rows = []; S.orders.forEach(o => (o.mods || []).forEach(m => { if (m.at >= a && m.at < b) rows.push([o.no, dt(m.at), o.type, m.adds.map(i => "+" + i.qty + " " + i.name).concat(m.rems.map(i => "-" + i.qty + " " + i.name)).join("; "), m.before, m.after, m.reason, m.remark, m.by]); })); csv([["Order", "When", "Type", "Changes", "Before", "After", "Reason", "Remark", "By"]].concat(rows), "modified-orders-" + isoDay(a) + ".csv"); },
-  csvLog: () => { const [ra, rb] = rangeOf("lg"); csv([["When", "Who", "Action", "Details"]].concat(S.log.filter(l => l.t >= ra && l.t < rb).map(l => [dt(l.t), l.u, l.a, l.d])), "activity-log-" + isoDay(ra) + ".csv"); }
+  csvItems: () => { const [a, b] = period(); const done = allOrders().filter(o => o.status === "done" && o.closed >= a && o.closed < b); csv([["Category", "Dish", "Size", "Qty sold", "Sales AED"]].concat(itemStats(done).map(x => [x.cat, x.name, x.opt, x.q, r2(x.v)])), "item-sales-" + isoDay(a) + ".csv"); },
+  csvMods: () => { const [a, b] = period(); const rows = []; allOrders().forEach(o => (o.mods || []).forEach(m => { if (m.at >= a && m.at < b) rows.push([o.no, dt(m.at), o.type, m.adds.map(i => "+" + i.qty + " " + i.name).concat(m.rems.map(i => "-" + i.qty + " " + i.name)).join("; "), m.before, m.after, m.reason, m.remark, m.by]); })); csv([["Order", "When", "Type", "Changes", "Before", "After", "Reason", "Remark", "By"]].concat(rows), "modified-orders-" + isoDay(a) + ".csv"); },
+  csvLog: () => { const [ra, rb] = rangeOf("lg"); csv([["When", "Who", "Action", "Details"]].concat(allLog().filter(l => l.t >= ra && l.t < rb).map(l => [dt(l.t), l.u, l.a, l.d])), "activity-log-" + isoDay(ra) + ".csv"); }
 };
 
 /* ---------- events ---------- */
@@ -1367,7 +1456,7 @@ document.addEventListener("change", e => {
   }
   if (e.target.id === "restoreFile" && e.target.files[0]) {
     const r = new FileReader();
-    r.onload = () => { try { const s = JSON.parse(r.result); if (!s.v || !s.orders || !s.menu) throw 0; const fname = e.target.files[0].name; ask("Restore this backup? Current data will be replaced.", "Restore", () => { const u = S.user; S = s; S.user = u; log("Backup restored", fname); save(); render(); toast("Backup restored"); }, true); } catch (x) { toast("That file is not a valid backup"); } };
+    r.onload = () => { try { const s = JSON.parse(r.result); if (!s.v || !s.orders || !s.menu) throw 0; const fname = e.target.files[0].name; ask("Restore this backup? Current data will be replaced.", "Restore", async () => { const arch = Array.isArray(s.archive) ? s.archive : []; delete s.archive; if (arch.length) await idbReq("arch", "readwrite", st => { arch.forEach(r => r && r.key && st.put(r)); return null; }); resetArch(); const u = S.user; S = s; S.user = u; log("Backup restored", fname); save(); render(); toast("Backup restored"); }, true); } catch (x) { toast("That file is not a valid backup"); } };
     r.readAsText(e.target.files[0]);
   }
 });
@@ -1389,7 +1478,9 @@ function tick() {
 }
 setInterval(tick, 1000);
 setInterval(() => { if (view === "dashboard" && !$("#modal").innerHTML) render(); }, 5000);
-window.addEventListener("storage", e => { if (e.key === KEY) { const before = counts().newWeb; S = load(); if (counts().newWeb > before) beep(); if (view !== "order" && !$("#modal").innerHTML) render(); } });
+if (bc) bc.onmessage = async () => { const s = fixState(await idbReq("state", "readonly", st => st.get(KEY))); if (!s || s === true) return; const before = counts().newWeb, u = S.user; S = s; S.user = u; if (counts().newWeb > before) beep(); if (S.user && view !== "order" && !$("#modal").innerHTML) render(); };
+/* older records: banner + loading for reports, drivers and log */
+[["reports", () => period()[0]], ["drivers", () => rangeOf("dr")[0]], ["log", () => rangeOf("lg")[0]]].forEach(([k, from]) => { const f = VIEWS[k]; VIEWS[k] = () => (k === "drivers" || isOwner() ? needArch(from()) : "") + f(); });
 
 /* ---------- login ---------- */
 function showLogin() {
@@ -1439,7 +1530,7 @@ function showSetup() {
     const pw = $("#suPinW").value.trim();
     if (pw && (!/^\d{4,6}$/.test(pw) || pw === po || pw === pc)) return $("#suErr").textContent = "Waiter PIN must be 4 to 6 numbers and different.";
     Object.assign(S.settings, {name: $("#suName").value.trim() || "Al Muhajer Restaurant", tables: Math.max(1, Math.min(60, +$("#suTables").value || 12)), trn: $("#suTrn").value.trim(), pins: {owner: po, cashier: pc, waiter: pw}});
-    S.setup = true; log("Setup done", S.settings.name); save(); location.reload();
+    S.setup = true; log("Setup done", S.settings.name); save(); flushState().then(() => location.reload());
   };
 }
 /* ---------- cloud sync (Supabase) ---------- */
@@ -1455,8 +1546,16 @@ function canon(v) {
   return v === undefined ? "null" : JSON.stringify(v);
 }
 function hsh(v) { const s = canon(v); let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + s.length.toString(36); }
-function loadH() { try { return JSON.parse(localStorage.getItem(KEY + "_sync")) || {}; } catch (e) { return {}; } }
-function saveH() { try { localStorage.setItem(KEY + "_sync", JSON.stringify(H)); } catch (e) {} }
+async function loadH() {
+  const v = idb ? await idbReq("state", "readonly", st => st.get(KEY + "_sync")) : null;
+  if (v && v !== true) return v;
+  try { return JSON.parse(localStorage.getItem(KEY + "_sync")) || {}; } catch (e) { return {}; }
+}
+let saveHT = null;
+function saveH() {
+  if (!idb) { try { localStorage.setItem(KEY + "_sync", JSON.stringify(H)); } catch (e) {} return; }
+  clearTimeout(saveHT); saveHT = setTimeout(() => idbReq("state", "readwrite", st => st.put(H, KEY + "_sync")).then(ok => { if (ok && localStorage.getItem(KEY + "_sync")) localStorage.removeItem(KEY + "_sync"); }), 300);
+}
 function cloudInfo() {
   if (!cloud.on) return "This device works on its own (not connected to the cloud). Orders here are not shared with other devices.";
   return "Connected. Orders, menu, drivers and reports are shared with all devices." + (cloud.last ? " Last sync " + tm(cloud.last) + "." : "") + (cloud.pending ? " " + cloud.pending + " change(s) waiting to upload." : "") + (cloud.err ? " Problem: " + cloud.err : "");
@@ -1552,21 +1651,25 @@ function remoteOrderEvents(o, before) {
   rounds.forEach((r, i) => setTimeout(() => { kitchenTicket(o, r); save(); }, 300 + i * 1500));
 }
 function afterRemote() {
-  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+  flushState();
   saveH(); clearTimeout(renderT);
   renderT = setTimeout(() => { if (!S.user || $("#app").classList.contains("hid")) return; if (view === "order" || $("#modal").innerHTML) renderTabs(); else render(); }, 150);
 }
-async function pullAll(since) {
-  let from = 0, n = 0;
+async function pullAll(since, recentFrom) {
+  let n = 0;
   const step = 1000, stamp = new Date(Date.now() - 5000).toISOString();
-  for (;;) {
-    let q = sb.from("pos_docs").select("kind,id,data,updated_at").order("updated_at", {ascending: true}).range(from, from + step - 1);
-    if (since) q = q.gt("updated_at", since);
-    const {data, error} = await q;
-    if (error) throw error;
-    data.forEach(row => { if (applyRemote(row.kind, row.id, row.data, false)) n++; });
-    if (data.length < step) break;
-    from += step;
+  /* a new device takes everything except old history (that stays in the cloud for reports) */
+  const passes = recentFrom ? [[["menu", "config", "driver", "customer", "purchase"], null], [ARCH_KINDS, recentFrom]] : [[null, since]];
+  for (const [kinds, after] of passes) {
+    for (let from = 0; ; from += step) {
+      let q = sb.from("pos_docs").select("kind,id,data,updated_at").order("updated_at", {ascending: true}).range(from, from + step - 1);
+      if (kinds) q = q.in("kind", kinds);
+      if (after) q = q.gt("updated_at", after);
+      const {data, error} = await q;
+      if (error) throw error;
+      data.forEach(row => { if (applyRemote(row.kind, row.id, row.data, false)) n++; });
+      if (data.length < step) break;
+    }
   }
   localStorage.setItem(KEY + "_pulled", stamp);
   return n;
@@ -1611,7 +1714,7 @@ async function importPendingWeb() {
   try { const {data} = await sb.from("web_orders").select("*").eq("processed", false).order("created_at", {ascending: true}).limit(50); for (const row of data || []) await importWeb(row); } catch (e) {}
 }
 async function cloudStart() {
-  H = loadH();
+  H = await loadH();
   const firstTime = !Object.keys(H).length;
   S.log.forEach(l => { if (!l.id) l.id = uid(); });
   if (firstTime) {
@@ -1619,7 +1722,7 @@ async function cloudStart() {
     if (error) throw error;
     if (data && data.data && data.data.setup) {
       const u = S.user; S = fresh(); S.user = u; S.setup = true;
-      await pullAll(null);
+      await pullAll(null, new Date(Date.now() - HOT_DAYS * DAY).toISOString());
     } else if (S.setup) {
       const maxNo = S.orders.reduce((m, o) => Math.max(m, o.no || 0), S.seq || 1000);
       try { await sb.rpc("ensure_min_order_no", {n: maxNo}); } catch (e) {}
@@ -1628,7 +1731,7 @@ async function cloudStart() {
     await pullAll(localStorage.getItem(KEY + "_pulled"));
   }
   cloud.on = true; initialDone = true;
-  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+  flushState();
   saveH();
   sb.channel("pos-live")
     .on("postgres_changes", {event: "*", schema: "public", table: "pos_docs"}, p => {
@@ -1670,7 +1773,8 @@ function openApp() {
 }
 /* ---------- start ---------- */
 (async () => {
-  S = load();
+  S = await load();
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   S.log.forEach(l => { if (!l.id) l.id = uid(); });
   $("#loginLogo").src = LOGO; $("#hdrLogo").src = LOGO;
   const localOnly = localStorage.getItem(KEY + "_local") === "1";
@@ -1682,6 +1786,7 @@ function openApp() {
     try { await cloudStart(); } catch (e) { cloud.err = (e && e.message) || "cloud error"; toast("Cloud problem: " + cloud.err + ". Working on this device."); }
   }
   openApp();
+  setTimeout(housekeep, 8000); setInterval(housekeep, 6 * 3600e3);
 })();
 </script>
 </body>
