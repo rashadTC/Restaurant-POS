@@ -488,7 +488,7 @@ function printHTML(body) {
   document.body.appendChild(f);
   const d = f.contentDocument;
   d.open();
-  d.write(`<html><head><style>@page{size:80mm auto;margin:3mm}body{font:13px/1.35 "Courier New",monospace;width:72mm;margin:0;color:#000}h1{font-size:18px;text-align:center;margin:0}.c{text-align:center}.b{font-weight:700}.xl{font-size:20px;font-weight:700}table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}.r{text-align:right}hr{border:0;border-top:1px dashed #000;margin:6px 0}.ar{direction:rtl}</style></head><body>${body}</body></html>`);
+  d.write(`<html><head><style>@page{size:80mm auto;margin:0}html,body{margin:0;padding:0}body{font:bold 12.5px/1.35 "Courier New",monospace;width:64mm;margin:0 auto;padding:2mm 0 4mm;color:#000;word-wrap:break-word}td.r{white-space:nowrap;padding-left:6px}h1{font-size:18px;text-align:center;margin:0}.c{text-align:center}.b{font-weight:700}.xl{font-size:20px;font-weight:700}table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}.r{text-align:right}hr{border:0;border-top:1px dashed #000;margin:6px 0}.ar{direction:rtl}</style></head><body>${body}</body></html>`);
   d.close();
   setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast("Printing is not available here"); } setTimeout(() => f.remove(), 3000); }, 250);
 }
