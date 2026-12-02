@@ -221,7 +221,7 @@ details.more summary::-webkit-details-marker{display:none}
   #login .lhead{text-align:center}
 }
 .pindots{font-size:clamp(22px,3.5vh,30px);letter-spacing:10px;height:clamp(28px,4.5vh,40px);text-align:center}
-@media(max-width:640px){main{padding:10px}.brand span{display:none}.clock{display:none}}
+@media(max-width:640px){.tab{padding:8px 8px;font-size:13.5px;gap:4px}.tab .cnt{padding:1px 6px;font-size:12px}header{gap:6px!important}.cdt{display:none}main{padding:10px}.brand span{display:none}.clock{display:none}}
 @media print{body{overflow:visible}header,.banner,.noprint{display:none!important}main{overflow:visible}}
 </style>
 </head>
@@ -471,7 +471,7 @@ function counts() {
 }
 function renderTabs() {
   const c = counts();
-  if (isWaiter()) { $("#tabs").innerHTML = `<button class="tab ${view === "tables" ? "on" : ""}" data-a="go" data-v="tables">🍽️ Tables <span class="cnt">${c.table}</span></button>`; $("#banner").innerHTML = ""; return; }
+  if (isWaiter()) { $("#tabs").innerHTML = [["tables", "🍽️ Tables", c.table], ["takeaway", "🥡 Takeaway", c.takeaway]].map(([k, l, n]) => `<button class="tab ${view === k ? "on" : ""}" data-a="go" data-v="${k}">${l} <span class="cnt">${n}</span></button>`).join(""); $("#banner").innerHTML = ""; return; }
   const t = [["tables", "🍽️ Tables", c.table], ["delivery", "🛵 Delivery", c.delivery, c.newWeb], ["takeaway", "🥡 Takeaway", c.takeaway]];
   $("#tabs").innerHTML = t.map(([k, l, n, alert]) => `<button class="tab ${view === k ? "on" : ""}" data-a="go" data-v="${k}">${l} <span class="cnt ${alert ? "alert" : ""}">${alert ? "🔔 " + alert : n}</span></button>`).join("") + `<button class="tab new" data-a="newOrder">➕ New order</button>`;
   $("#banner").innerHTML = c.newWeb && view !== "delivery" ? `<div class="banner">🔔 ${c.newWeb} new online order${c.newWeb > 1 ? "s" : ""} waiting to be accepted <button class="btn sm" data-a="go" data-v="delivery">Open</button></div>` : "";
@@ -484,7 +484,7 @@ function render() {
   $("#main").innerHTML = `<div class="wrap" style="${view === "order" ? "height:100%;max-width:none" : ""}">${V()}</div>`;
   tick();
 }
-function go(v) { if (isWaiter() && !["tables", "order"].includes(v)) v = "tables"; view = v; if (v !== "order") cart = null; render(); $("#main").scrollTop = 0; }
+function go(v) { if (isWaiter() && !["tables", "takeaway", "order"].includes(v)) v = "tables"; view = v; if (v !== "order") cart = null; render(); $("#main").scrollTop = 0; }
 
 const VIEWS = {};
 
@@ -510,6 +510,7 @@ function nextAct(o) {
     if (o.status === "out") return ["delivered", "✅ Delivered", ""];
   }
   if (o.type === "takeaway") {
+    if (isWaiter()) return null;
     if (o.status === "open") return ["markReady", "📦 Food ready", "amber"];
     if (o.status === "ready") return ["pay", "💵 Take money", ""];
   }
@@ -592,7 +593,7 @@ VIEWS.order = () => {
   let head;
   if (addO) head = `<div class="row"><b style="font-size:17px">✏️ Modify #${addO.no}</b><span class="sp"></span><span class="muted">${addO.type === "table" ? "Table " + addO.table : TYPE[addO.type]}</span></div><div class="small muted">Use − and + to change, or tap dishes to add. Only the changes print in the kitchen.</div>`;
   else {
-    head = isWaiter() ? "" : `<div class="seg" style="margin-bottom:8px">${["table", "delivery", "takeaway"].map(t => `<button class="${cart.type === t ? "on" : ""}" data-a="cartType" data-type="${t}">${TYPE[t]}</button>`).join("")}</div>`;
+    head = `<div class="seg" style="margin-bottom:8px">${(isWaiter() ? ["table", "takeaway"] : ["table", "delivery", "takeaway"]).map(t => `<button class="${cart.type === t ? "on" : ""}" data-a="cartType" data-type="${t}">${TYPE[t]}</button>`).join("")}</div>`;
     if (cart.type === "table") {
       let opts = ""; for (let i = 1; i <= S.settings.tables; i++) { const busy = tableOrder(i); opts += `<option value="${i}" ${cart.table == i ? "selected" : ""} ${busy ? "disabled" : ""}>Table ${i}${busy ? " (busy)" : ""}</option>`; }
       head += `<select id="cTable" data-ch="cTable"><option value="">Choose table…</option>${opts}</select>`;
@@ -1161,9 +1162,9 @@ function csv(rows, name) {
 const ACT = {
   go: d => go(d.v),
   newOrder: () => isWaiter() ? go("tables") : modal(`<div class="mh"><h3>New order</h3><button class="x" data-a="close">✕</button></div><div class="grid g3" style="grid-template-columns:repeat(3,1fr)">${["table", "delivery", "takeaway"].map(t => `<button class="btn o" style="min-height:100px;font-size:18px;flex-direction:column" data-a="startType" data-type="${t}"><span style="font-size:34px">${TYPE[t].split(" ")[0]}</span>${TYPE[t].split(" ")[1]}</button>`).join("")}</div>`),
-  startType: d => { closeModal(); startCart(d.type); },
+  startType: d => { closeModal(); if (isWaiter() && d.type === "delivery") return; startCart(d.type); },
   startTable: d => startCart("table", {table: +d.t}),
-  cartType: d => { cart.type = d.type; render(); },
+  cartType: d => { if (isWaiter() && d.type === "delivery") return; cart.type = d.type; render(); },
   cancelCart: () => { const leave = () => { const mo = cart && byId(cart.modify || cart.addTo); const back = mo ? (mo.type === "table" ? "tables" : mo.type) : (cart ? (cart.type === "table" ? "tables" : cart.type) : "tables"); go(back); }; if (cart && cart.items.length && !cart.modify) ask("Discard this order? The dishes you added will be lost.", "Yes, discard", leave, true); else leave(); },
   cat: d => { ui.cat = d.c; document.querySelectorAll(".cat").forEach(b => b.classList.toggle("on", b.dataset.c === d.c)); $("#items").innerHTML = itemsGrid(); },
   addItem: d => {
@@ -1462,9 +1463,9 @@ function cloudInfo() {
 }
 function drawDot() {
   const el = $("#cloudDot"); if (!el) return;
-  if (!cloud.on) { el.textContent = "☁ Offline mode"; el.style.background = "#3a2d26"; el.style.color = "#cbbcad"; return; }
-  if (cloud.pending || cloud.err || !navigator.onLine) { el.textContent = "☁ " + (navigator.onLine ? "Saving…" : "No internet"); el.style.background = "#b86e00"; el.style.color = "#fff"; }
-  else { el.textContent = "☁ Synced"; el.style.background = "#1d8a4c"; el.style.color = "#fff"; }
+  if (!cloud.on) { el.innerHTML = "☁<span class=cdt> Offline mode</span>"; el.style.background = "#3a2d26"; el.style.color = "#cbbcad"; return; }
+  if (cloud.pending || cloud.err || !navigator.onLine) { el.innerHTML = "☁<span class=cdt> " + (navigator.onLine ? "Saving…" : "No internet") + "</span>"; el.style.background = "#b86e00"; el.style.color = "#fff"; }
+  else { el.innerHTML = "☁<span class=cdt> Synced</span>"; el.style.background = "#1d8a4c"; el.style.color = "#fff"; }
 }
 /* every piece of data becomes one row: kind + id */
 function eachDoc(fn) {
@@ -1538,7 +1539,7 @@ function applyRemote(kind, id, data, isLive) {
 function remoteOrderEvents(o, before) {
   if (isWaiter()) return;
   if (o.billAsked && !(before && before.billAsked) && o.status !== "done") { beep(); toast("🧾 Table " + o.table + " wants the bill"); }
-  if (!before && o.status === "open" && o.created > Date.now() - 3600e3) { beep(); toast("🔔 New order #" + o.no + (o.table ? " · Table " + o.table : "") + " from " + (o.by || "another device")); }
+  if (!before && o.status === "open" && o.created > Date.now() - 3600e3) { beep(); toast("🔔 New order #" + o.no + (o.table ? " · Table " + o.table : " · " + TYPE[o.type]) + " from " + (o.by || "another device")); }
   if (!before && o.status === "new") { beep(); toast("🔔 New online order #" + o.no); }
   if (!autoP() || !["open", "ready", "out"].includes(o.status) || o.created < Date.now() - 6 * 3600e3) return;
   const mods = (o.mods || []).length;
