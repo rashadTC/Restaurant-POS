@@ -9,7 +9,7 @@ Hosted free on GitHub Pages.
 Set the receipt printer (POS-80C) as the default printer, then create a desktop shortcut:
 
 ```
-"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk-printing --app=https://rashadtc.github.io/Restaurant-POS/pos.html
+"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk-printing --app="https://rashadtc.github.io/Restaurant-POS/pos.html?print=auto"
 ```
 
 Close the browser fully before opening the shortcut.
